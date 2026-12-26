@@ -1,0 +1,8 @@
+{
+  "description": "Paper trading algo platform for Indian stocks with virtual capital, strategy signals, backtest and risk controls. No real money trading.",
+  "entry": "client/dist/index.html",
+  "name": "Algo Platform",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "algo-platform"
+}

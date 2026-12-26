@@ -1,0 +1,5 @@
+CREATE TABLE alt_scans (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payload_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
