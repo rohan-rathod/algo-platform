@@ -44,7 +44,8 @@ const CHARGE_PCT = 0.12; // per side, estimated brokerage+STT+exchange+GST for d
 const SLIPPAGE_PCT = 0.05; // per side, applied in backtests / hypothesis lab
 
 type Bar = { date: string; open: number | null; high: number | null; low: number | null; close: number; volume: number | null };
-type Strategy = "combo" | "trend" | "rsi" | "momentum";
+type Strategy = "combo" | "trend" | "rsi" | "momentum" | "multifactor";
+const STRATEGY_IDS: Strategy[] = ["combo","trend","rsi","momentum","multifactor"];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -140,6 +141,8 @@ function strategySignal(strategy: Strategy, closes: number[], i: number): "buy" 
     if (mom != null && mom < 0) return "sell";
     return "hold";
   }
+  // multifactor is ranked cross-sectionally in the engines; on a single
+  // series it falls back to the combo score (labelled as such in the UI).
   const ind = indicators(slice.map((c) => ({ date: "", open: null, high: null, low: null, close: c, volume: null })));
   if (ind.score >= 35) return "buy";
   if (ind.score <= -10) return "sell";
@@ -315,7 +318,10 @@ async function runAlgoEngine(ctx: Ctx, trigger: string): Promise<string[]> {
   const withInd = quotes.filter((q) => q.price != null && q.bars.length >= 50)
     .map((q) => ({ ...q, ind: indicators(q.bars, q.price) }));
   if (!withInd.length) { const m = "Algo run skipped: no market data yet. Refresh first."; await log(ctx, m); return [m]; }
-  const strategy = (["combo", "trend", "rsi", "momentum"].includes(s.strategy) ? s.strategy : "combo") as Strategy;
+  const strategy = (STRATEGY_IDS.includes(s.strategy as Strategy) ? s.strategy : "combo") as Strategy;
+  const regime = marketRegime(quotes);
+  const peakSnap = (await db.select().from(schema.equitySnapshots).orderBy(asc(schema.equitySnapshots.id)))
+    .reduce((m, x) => Math.max(m, x.equity), s.initialCapital);
 
   // Daily loss guard: compare equity to first snapshot of today (IST date)
   const { equity } = await snapshotEquity(ctx);
@@ -323,8 +329,11 @@ async function runAlgoEngine(ctx: Ctx, trigger: string): Promise<string[]> {
   const todayIST = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const dayStart = snaps.find((x) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(x.createdAt) === todayIST);
   const dayLossPct = dayStart && dayStart.equity > 0 ? ((dayStart.equity - equity) / dayStart.equity) * 100 : 0;
-  const buysBlocked = dayLossPct >= s.dailyLossLimitPct;
-  if (buysBlocked) actions.push(`Daily loss limit hit (${dayLossPct.toFixed(2)}% ≥ ${s.dailyLossLimitPct}%) — no new buys today.`);
+  const dd = drawdownScalar(equity, Math.max(peakSnap, equity));
+  const riskScalar = regime.exposureScalar * dd.scalar;
+  actions.push(`Regime: ${regime.label} (breadth ${regime.breadthPct ?? "—"}% above 200DMA, universe ${regime.universeVs200Pct ?? "—"}% vs 200DMA, vol ${regime.vol20AnnPct ?? "—"}%). ${dd.note} New-position risk scalar: ${riskScalar.toFixed(2)}×.`);
+  const buysBlocked = dayLossPct >= s.dailyLossLimitPct || dd.scalar === 0;
+  if (dayLossPct >= s.dailyLossLimitPct) actions.push(`Daily loss limit hit (${dayLossPct.toFixed(2)}% ≥ ${s.dailyLossLimitPct}%) — no new buys today.`);
 
   // Exits first: stop-loss / take-profit / strategy sell
   let holds = await db.select().from(schema.holdings);
@@ -335,6 +344,10 @@ async function runAlgoEngine(ctx: Ctx, trigger: string): Promise<string[]> {
     let reason: string | null = null;
     if (pnlPct <= -s.stopLossPct) reason = `Stop-loss hit (${pnlPct.toFixed(1)}%)`;
     else if (pnlPct >= s.takeProfitPct) reason = `Take-profit hit (+${pnlPct.toFixed(1)}%)`;
+    else if (strategy === "multifactor") {
+      const f = factorTable(quotes).find((x) => x.symbol === h.symbol);
+      if (!f || f.rank > 75) reason = `multifactor rank decayed to #${f?.rank ?? "—"} (exit buffer >75)`;
+    }
     else if (strategySignal(strategy, q.bars.map((b) => b.close), q.bars.length - 1) === "sell") reason = `${strategy} strategy exit signal (score ${q.ind.score})`;
     if (reason) {
       const err = await paperFill(ctx, h.symbol, "SELL", h.qty, q.price, reason, "algo");
@@ -346,7 +359,16 @@ async function runAlgoEngine(ctx: Ctx, trigger: string): Promise<string[]> {
   // universe, buy only the top-ranked, skip penny/illiquid names where
   // spreads and charges kill the edge, and never stack >2 positions in one
   // sector (one bad sector day should not sink the portfolio).
-  if (!buysBlocked) {
+  let multifactorCooldown = false;
+  if (strategy === "multifactor") {
+    const recent = await db.select().from(schema.trades).orderBy(desc(schema.trades.id)).limit(50);
+    const lastBuy = recent.find((x) => x.side === "BUY" && x.reason.includes("multifactor rank"));
+    if (lastBuy && Date.now() - lastBuy.createdAt.getTime() < 20 * 86400000) {
+      multifactorCooldown = true;
+      actions.push("Multifactor rebalance cooldown: last factor buys were <20 days ago — factor strategies rebalance infrequently to avoid churn/costs. Exits (SL/TP/rank) still active.");
+    }
+  }
+  if (!buysBlocked && !multifactorCooldown) {
     holds = await db.select().from(schema.holdings);
     const held = new Set(holds.map((h) => h.symbol));
     const sectorOf = new Map(withInd.map((q) => [q.symbol, q.sector]));
@@ -355,10 +377,17 @@ async function runAlgoEngine(ctx: Ctx, trigger: string): Promise<string[]> {
       const sec = sectorOf.get(h.symbol) ?? "My added";
       sectorCount.set(sec, (sectorCount.get(sec) ?? 0) + 1);
     }
-    const signalled = withInd.filter((q) => !held.has(q.symbol) && strategySignal(strategy, q.bars.map((b) => b.close), q.bars.length - 1) === "buy");
+    const factorRank = strategy === "multifactor" ? new Map(factorTable(quotes).map((f) => [f.symbol, f])) : null;
+    const signalled = withInd.filter((q) => {
+      if (held.has(q.symbol)) return false;
+      if (factorRank) { const f = factorRank.get(q.symbol); return !!f && f.rank <= 30 && f.composite > 0; }
+      return strategySignal(strategy, q.bars.map((b) => b.close), q.bars.length - 1) === "buy";
+    });
     const candidates = signalled
       .filter((q) => (q.price ?? 0) >= 20 && (q.avgTradedValueCr ?? 0) >= 2)
-      .sort((a, b) => b.ind.score - a.ind.score);
+      .sort((a, b) => factorRank
+        ? (factorRank.get(a.symbol)?.rank ?? 999) - (factorRank.get(b.symbol)?.rank ?? 999)
+        : b.ind.score - a.ind.score);
     const skippedIlliquid = signalled.length - candidates.length;
     actions.push(`Scanned ${withInd.length} stocks: ${signalled.length} buy signals, ${candidates.length} passed liquidity/penny filter${skippedIlliquid ? ` (${skippedIlliquid} skipped as penny/illiquid)` : ""}.`);
     let slots = s.maxPositions - holds.length;
@@ -367,12 +396,18 @@ async function runAlgoEngine(ctx: Ctx, trigger: string): Promise<string[]> {
       if (slots <= 0) break;
       if (c.price == null) continue;
       if ((sectorCount.get(c.sector) ?? 0) >= 2) { actions.push(`Skipped ${c.label}: already 2 ${c.sector} positions (sector cap).`); continue; }
+      // Pre-trade risk checks that REJECT (logged), never just warn:
+      // stale quote, participation cap (order <=1% of avg daily traded value).
+      if (!c.fetchedAt || Date.now() - c.fetchedAt.getTime() > 36 * 3600000) { actions.push(`REJECTED ${c.label}: stale quote (not refreshed in 36h).`); continue; }
       const fresh = await ensureSettings(ctx);
-      const budget = Math.min((equity * allocPct) / 100, fresh.cash * 0.98);
+      const budget = Math.min((equity * allocPct * riskScalar) / 100, fresh.cash * 0.98);
+      if (c.avgTradedValueCr != null && budget > c.avgTradedValueCr * 1e7 * 0.01) { actions.push(`REJECTED ${c.label}: order ₹${Math.round(budget).toLocaleString("en-IN")} exceeds 1% of avg daily traded value (participation cap).`); continue; }
       const qty = Math.floor(budget / c.price);
       if (qty < 1) { actions.push(`Skipped ${c.label}: 1 share (₹${c.price}) exceeds position budget ₹${Math.round(budget).toLocaleString("en-IN")}.`); continue; }
-      const err = await paperFill(ctx, c.symbol, "BUY", qty, c.price, `${strategy} buy signal, score ${c.ind.score}: ${c.ind.reasons[0] ?? ""}`, "algo");
-      if (!err) { actions.push(`BOUGHT ${qty} × ${c.label} (${c.sector}) @ ₹${c.price} — score ${c.ind.score}, ${c.ind.reasons.join("; ")}`); slots--; sectorCount.set(c.sector, (sectorCount.get(c.sector) ?? 0) + 1); }
+      const f = factorRank?.get(c.symbol);
+      const why = f ? `multifactor rank #${f.rank} (momentum z ${f.momentumZ}, low-vol z ${f.lowVolZ}, trend z ${f.trendZ}); risk scalar ${riskScalar.toFixed(2)}×` : `score ${c.ind.score}: ${c.ind.reasons[0] ?? ""}`;
+      const err = await paperFill(ctx, c.symbol, "BUY", qty, c.price, `${strategy} buy signal, ${why}`, "algo");
+      if (!err) { actions.push(`BOUGHT ${qty} × ${c.label} (${c.sector}) @ ₹${c.price} — ${why}`); slots--; sectorCount.set(c.sector, (sectorCount.get(c.sector) ?? 0) + 1); }
       else actions.push(`Skipped ${c.label}: ${err}`);
     }
     if (!candidates.length) actions.push(`No tradeable ${strategy} buy signals across ${withInd.length} stocks today. Cash stays idle — that is also a decision.`);
@@ -507,8 +542,8 @@ type SimTrade = {
   qty: number; price: number; charges: number; pnl: number | null; reason: string;
 };
 
-function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy, capital: number, s: SettingsRow, windowLabel = "test") {
-  const costPct = (CHARGE_PCT + SLIPPAGE_PCT) / 100;
+function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy, capital: number, s: SettingsRow, windowLabel = "test", costMultiplier = 1) {
+  const costPct = ((CHARGE_PCT + SLIPPAGE_PCT) * costMultiplier) / 100;
   const allocPct = Math.min(s.positionSizePct, s.maxPositionPct);
   const idxOf = new Map(quotes.map((q) => [q.symbol, new Map(q.bars.map((b, i) => [b.date, i]))]));
   const closesOf = new Map(quotes.map((q) => [q.symbol, q.bars.map((b) => b.close)]));
@@ -570,16 +605,25 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
       let reason: string | null = null;
       if (pnlPct <= -s.stopLossPct) reason = `Stop-loss hit (${pnlPct.toFixed(1)}%)`;
       else if (pnlPct >= s.takeProfitPct) reason = `Take-profit hit (+${pnlPct.toFixed(1)}%)`;
+      else if (strategy === "multifactor" && d % 20 === 0) {
+        // Factor strategies rebalance infrequently (NSE factor indices:
+        // semi-annual/quarterly). Daily rank-chasing = churn = costs.
+        const f = factorTable(quotes, date).find((x) => x.symbol === sym);
+        if (!f || f.rank > 75) reason = `multifactor rank decayed to #${f?.rank ?? "—"} at rebalance (exit buffer >75)`;
+      }
       else if (strategySignal(strategy, closesOf.get(sym) ?? [], idx) === "sell") reason = `${strategy} strategy exit signal`;
       if (reason) { sell(q, date, price, reason); notes.push(`Sold ${q.label}`); }
     }
 
-    if (!buysBlocked) {
+    if (!buysBlocked && !(strategy === "multifactor" && d % 20 !== 0)) {
       const sectorCount = new Map<string, number>();
       for (const sym of positions.keys()) {
         const sec = quotes.find((x) => x.symbol === sym)?.sector ?? "My added";
         sectorCount.set(sec, (sectorCount.get(sec) ?? 0) + 1);
       }
+      const factorRank = strategy === "multifactor"
+        ? new Map(factorTable(quotes, date).map((f) => [f.symbol, f]))
+        : null;
       const candidates = quotes
         .filter((q) => !positions.has(q.symbol))
         .flatMap((q) => {
@@ -587,6 +631,12 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
           if (idx == null || idx < 50) return [];
           const price = q.bars[idx]?.close ?? null;
           if (price == null || price < 20 || avgTradedCrAt(q, idx) < 2) return [];
+          if (factorRank) {
+            const f = factorRank.get(q.symbol);
+            // NSE-style buffer: only top-30 composite ranks may enter.
+            if (!f || f.rank > 30 || f.composite <= 0) return [];
+            return [{ q, price, score: Math.round(f.composite * 40), reason: `multifactor rank #${f.rank} (momentum z ${f.momentumZ}, low-vol z ${f.lowVolZ}, trend z ${f.trendZ})` }];
+          }
           if (strategySignal(strategy, closesOf.get(q.symbol) ?? [], idx) !== "buy") return [];
           const ind = indicators(q.bars.slice(0, idx + 1), price);
           return [{ q, price, score: ind.score, reason: ind.reasons[0] ?? "" }];
@@ -670,6 +720,163 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
     bestDay: { date: best.date, pnl: round2(best.dayPnl) },
     worstDay: { date: worst.date, pnl: round2(worst.dayPnl) },
   };
+}
+
+
+// ---------- Professional quant layer (research-backed, price factors only) ----------
+// Factor definitions follow the spirit of NSE Indices' Nifty500 Multifactor
+// MQVLv 50 (momentum = 6/12-month return adjusted for volatility; low vol =
+// SD of daily log returns over 1 year), restricted to what our feed honestly
+// carries: prices + volume. Quality (ROE, D/E, EPS stability) and value
+// (E/P, B/P, S/P, yield) need point-in-time fundamentals we do NOT have, so
+// they are shown as unavailable rather than faked. Composite = equal-weight
+// winsorised z-scores, NSE-style buffers (enter top ranks, exit far below).
+type FactorRow = {
+  symbol: string; label: string; sector: string; price: number | null;
+  momentumZ: number; lowVolZ: number; trendZ: number; composite: number; rank: number;
+  mom6Pct: number | null; mom12Pct: number | null; volAnnPct: number | null;
+  above200: boolean | null; avgTradedValueCr: number | null;
+};
+function logReturns(closes: number[], end: number, n: number): number[] {
+  const out: number[] = [];
+  for (let i = Math.max(1, end - n + 1); i <= end; i++) {
+    const a = closes[i - 1], b = closes[i];
+    if (a && b) out.push(Math.log(b / a));
+  }
+  return out;
+}
+function stdev(xs: number[]): number {
+  if (xs.length < 2) return 0;
+  const m = xs.reduce((s, x) => s + x, 0) / xs.length;
+  return Math.sqrt(xs.reduce((s, x) => s + (x - m) ** 2, 0) / (xs.length - 1));
+}
+function zscores(values: (number | null)[]): number[] {
+  const present = values.filter((v): v is number => v != null && Number.isFinite(v));
+  const m = present.length ? present.reduce((s, x) => s + x, 0) / present.length : 0;
+  const sd = stdev(present) || 1;
+  // Winsorise at +/-3 sigma so one freak stock cannot dominate the ranking.
+  return values.map((v) => (v == null || !Number.isFinite(v) ? 0 : Math.max(-3, Math.min(3, (v - m) / sd))));
+}
+// Cross-sectional factor table as of each stock's bar index (default: latest).
+function factorTable(quotes: QuoteRow[], asOfDate?: string): FactorRow[] {
+  const raw = quotes.flatMap((q) => {
+    let idx = q.bars.length - 1;
+    if (asOfDate) {
+      idx = -1;
+      for (let i = 0; i < q.bars.length; i++) if ((q.bars[i]?.date ?? "") <= asOfDate) idx = i;
+    }
+    if (idx < 126) return [];
+    const closes = q.bars.map((b) => b.close);
+    const price = closes[idx] ?? null;
+    if (price == null) return [];
+    const ret = (n: number) => (idx >= n && closes[idx - n] ? (price / (closes[idx - n] as number) - 1) * 100 : null);
+    const mom6 = ret(126), mom12 = ret(252) ?? ret(189);
+    const volAnn = stdev(logReturns(closes, idx, 250)) * Math.sqrt(252) * 100;
+    const volAdjMom = volAnn > 0 && (mom6 != null || mom12 != null)
+      ? (((mom6 ?? 0) + (mom12 ?? mom6 ?? 0)) / 2) / volAnn : null;
+    const sma200 = sma(closes, 200, idx);
+    const trend = sma200 ? (price / sma200 - 1) * 100 : null;
+    return [{ q, price, mom6, mom12, volAnn, volAdjMom, trend, above200: sma200 ? price > sma200 : null }];
+  });
+  const mz = zscores(raw.map((r) => r.volAdjMom));
+  const lz = zscores(raw.map((r) => (r.volAnn > 0 ? -r.volAnn : null)));
+  const tz = zscores(raw.map((r) => r.trend));
+  const rows: FactorRow[] = raw.map((r, i) => ({
+    symbol: r.q.symbol, label: r.q.label, sector: r.q.sector, price: r.price,
+    momentumZ: round2(mz[i] ?? 0), lowVolZ: round2(lz[i] ?? 0), trendZ: round2(tz[i] ?? 0),
+    composite: round2(((mz[i] ?? 0) + (lz[i] ?? 0) + (tz[i] ?? 0)) / 3),
+    rank: 0, mom6Pct: r.mom6 != null ? round2(r.mom6) : null,
+    mom12Pct: r.mom12 != null ? round2(r.mom12) : null,
+    volAnnPct: round2(r.volAnn), above200: r.above200, avgTradedValueCr: r.q.avgTradedValueCr,
+  }));
+  rows.sort((a, b) => b.composite - a.composite);
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  return rows;
+}
+
+// Market regime as a RISK SCALER, never a return oracle: universe breadth
+// (% above 200DMA), equal-weight universe trend vs its 200DMA, and 20-day
+// realised vol of the equal-weight universe. Pre-committed exposure ladder.
+type Regime = { label: string; exposureScalar: number; breadthPct: number | null; universeVs200Pct: number | null; vol20AnnPct: number | null; note: string };
+function universeSeries(quotes: QuoteRow[]): { date: string; level: number }[] {
+  const byDate = new Map<string, number[]>();
+  for (const q of quotes) {
+    const base = q.bars[0]?.close;
+    if (!base) continue;
+    for (const b of q.bars) {
+      const arr = byDate.get(b.date) ?? [];
+      arr.push((b.close / base) * 100);
+      byDate.set(b.date, arr);
+    }
+  }
+  return [...byDate.entries()]
+    .filter(([, xs]) => xs.length >= 20)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, xs]) => ({ date, level: xs.reduce((s, x) => s + x, 0) / xs.length }));
+}
+function marketRegime(quotes: QuoteRow[]): Regime {
+  const factors = factorTable(quotes);
+  const withTrend = factors.filter((f) => f.above200 != null);
+  const breadthPct = withTrend.length ? round2((withTrend.filter((f) => f.above200).length / withTrend.length) * 100) : null;
+  const series = universeSeries(quotes);
+  const levels = series.map((x) => x.level);
+  const last = levels[levels.length - 1] ?? null;
+  const sma200 = sma(levels, 200);
+  const vs200 = last != null && sma200 ? round2((last / sma200 - 1) * 100) : null;
+  const vol20 = levels.length > 21 ? round2(stdev(logReturns(levels, levels.length - 1, 20)) * Math.sqrt(252) * 100) : null;
+  let label = "Neutral", scalar = 0.7;
+  if (breadthPct != null && vs200 != null) {
+    if (breadthPct >= 55 && vs200 > 0 && (vol20 ?? 0) < 22) { label = "Risk-on (broad uptrend)"; scalar = 1; }
+    else if (breadthPct < 35 || vs200 < -5 || (vol20 ?? 0) >= 30) { label = "Risk-off (weak breadth / high vol)"; scalar = 0.4; }
+  }
+  return {
+    label, exposureScalar: scalar, breadthPct, universeVs200Pct: vs200, vol20AnnPct: vol20,
+    note: `Exposure scalar ${scalar}× applied to new position sizes. Regime scales risk; it does not predict returns. Rules: risk-on needs breadth ≥55% above 200DMA, universe above its 200DMA, 20d vol <22%; risk-off if breadth <35%, universe >5% below 200DMA, or vol ≥30%.`,
+  };
+}
+
+// Drawdown ladder (pre-committed de-risking): -5% from peak halves new risk,
+// -10% quarters it, -15% halts new buys for human review.
+function drawdownScalar(equity: number, peakEquity: number): { scalar: number; drawdownPct: number; note: string } {
+  const dd = peakEquity > 0 ? Math.max(0, ((peakEquity - equity) / peakEquity) * 100) : 0;
+  if (dd >= 15) return { scalar: 0, drawdownPct: round2(dd), note: `Drawdown ${dd.toFixed(1)}% ≥15% — new buys HALTED, human review required.` };
+  if (dd >= 10) return { scalar: 0.25, drawdownPct: round2(dd), note: `Drawdown ${dd.toFixed(1)}% ≥10% — new risk quartered.` };
+  if (dd >= 5) return { scalar: 0.5, drawdownPct: round2(dd), note: `Drawdown ${dd.toFixed(1)}% ≥5% — new risk halved.` };
+  return { scalar: 1, drawdownPct: round2(dd), note: `Drawdown from peak ${dd.toFixed(1)}% — full risk budget.` };
+}
+
+async function recordTrial(ctx: Ctx, kind: string, detail: string, resultPct: number | null) {
+  try {
+    await ctx.db<typeof schema>().insert(schema.trialLedger).values({ kind, detail: detail.slice(0, 400), resultPct });
+  } catch { /* ledger must never break the run it records */ }
+}
+// Deflated Sharpe (Bailey & Lopez de Prado): probability the true Sharpe > 0
+// after correcting for how many trials were run. Approximation via the
+// expected maximum Sharpe under the null; labelled approximate in the UI.
+function normCdf(x: number): number {
+  const t = 1 / (1 + 0.2316419 * Math.abs(x));
+  const d = 0.3989423 * Math.exp(-x * x / 2);
+  const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
+  return x > 0 ? 1 - p : p;
+}
+function deflatedSharpe(dailyReturns: number[], trials: number): { sharpeAnn: number; dsr: number } {
+  const n = dailyReturns.length;
+  if (n < 10) return { sharpeAnn: 0, dsr: 0 };
+  const m = dailyReturns.reduce((s, x) => s + x, 0) / n;
+  const sd = stdev(dailyReturns);
+  if (!sd) return { sharpeAnn: 0, dsr: 0 };
+  const srDaily = m / sd;
+  const skew = dailyReturns.reduce((s, x) => s + ((x - m) / sd) ** 3, 0) / n;
+  const kurt = dailyReturns.reduce((s, x) => s + ((x - m) / sd) ** 4, 0) / n;
+  const gamma = 0.5772156649;
+  const N = Math.max(1, trials);
+  const z1 = Math.sqrt(Math.max(0, -2 * Math.log(1 / N)));
+  const z2 = Math.sqrt(Math.max(0, -2 * Math.log(1 / (N * Math.E))));
+  const sr0 = (1 - gamma) * z1 + gamma * z2; // expected max z under null, scaled below
+  const srStar = sr0 / Math.sqrt(n);
+  const denom = Math.sqrt(Math.max(1e-9, 1 - skew * srDaily + ((kurt - 1) / 4) * srDaily * srDaily));
+  const dsr = normCdf(((srDaily - srStar) * Math.sqrt(n - 1)) / denom);
+  return { sharpeAnn: round2(srDaily * Math.sqrt(252)), dsr: round2(Math.max(0, Math.min(1, dsr))) };
 }
 
 // ---------- Schemas ----------
@@ -761,6 +968,7 @@ export const Actions = {
       logs: z.array(z.object({ id: z.number(), message: z.string(), createdAt: z.string() })),
       equityCurve: z.array(z.object({ t: z.string(), equity: z.number() })),
       breadth: z.object({ buy: z.number(), watch: z.number(), hold: z.number(), avoid: z.number(), sell: z.number() }),
+      regime: z.object({ label: z.string(), exposureScalar: z.number(), breadthPct: z.number().nullable(), universeVs200Pct: z.number().nullable(), vol20AnnPct: z.number().nullable(), note: z.string() }),
     }),
     async handler(ctx) {
       const db = ctx.db<typeof schema>();
@@ -828,7 +1036,7 @@ export const Actions = {
         realizedPnl: round2(realized),
         winRate: closed.length ? round2((closed.filter((t) => (t.pnl ?? 0) > 0).length / closed.length) * 100) : 0,
         closedTrades: closed.length,
-        quotes, holdings,
+        quotes, holdings, regime: marketRegime(quotesRaw),
         trades: tradeRows.map((t) => ({ id: t.id, symbol: t.symbol, side: t.side, qty: t.qty, price: t.price, charges: t.charges, pnl: t.pnl, reason: t.reason, source: t.source, createdAt: t.createdAt.toISOString() })),
         logs: logRows.map((l) => ({ id: l.id, message: l.message, createdAt: l.createdAt.toISOString() })),
         equityCurve: snaps.slice(-120).map((x) => ({ t: x.createdAt.toISOString(), equity: x.equity })),
@@ -1005,7 +1213,7 @@ export const Actions = {
   updateSettings: defineAction({
     description: "Updates strategy choice, auto-algo toggle, kill switch and risk limits for the paper portfolio.",
     request: z.object({
-      strategy: z.enum(["combo", "trend", "rsi", "momentum"]),
+      strategy: z.enum(["combo", "trend", "rsi", "momentum", "multifactor"]),
       algoEnabled: z.boolean(), killSwitch: z.boolean(),
       positionSizePct: z.number().min(1).max(100),
       maxPositionPct: z.number().min(1).max(100),
@@ -1052,7 +1260,7 @@ export const Actions = {
     description: "Backtests one strategy on one stock over its stored daily history with charges and slippage, versus buy-and-hold.",
     request: z.object({
       symbol: z.string().min(1).max(24),
-      strategy: z.enum(["combo", "trend", "rsi", "momentum"]),
+      strategy: z.enum(["combo", "trend", "rsi", "momentum", "multifactor"]),
       capital: z.number().min(1000).max(10000000),
     }),
     response: z.object({
@@ -1069,6 +1277,7 @@ export const Actions = {
       const empty = { ok: false, symbol: args.symbol, strategy: args.strategy, from: "", to: "", finalEquity: 0, returnPct: 0, buyHoldPct: 0, winRate: 0, maxDrawdownPct: 0, openPosition: false, trades: [], curve: [] };
       if (!q || q.bars.length < 80) return { ...empty, message: "Not enough history cached for this stock yet — refresh market data first." };
       const bt = backtestBars(q.bars, args.strategy, args.capital, Math.min(90, Math.min(s.positionSizePct, s.maxPositionPct) * 4), s.stopLossPct, s.takeProfitPct);
+      await recordTrial(ctx, "backtest", `${args.strategy} on ${args.symbol}, capital ₹${args.capital}`, bt.returnPct);
       return {
         ok: true, message: `Backtest on ${q.label}: ${bt.from} to ${bt.to}, charges ${CHARGE_PCT}% + slippage ${SLIPPAGE_PCT}% per side included. Past performance does not guarantee future returns.`,
         symbol: args.symbol, strategy: args.strategy, from: bt.from, to: bt.to,
@@ -1113,7 +1322,7 @@ export const Actions = {
       const capital = args.capital ?? s.initialCapital;
       const days = args.days ?? 5;
       const periodLabel = days === 5 ? "5 trading days" : days >= 20 && days <= 23 ? `1 month (${days} trading days)` : `${days} trading days`;
-      const strategy = (["combo", "trend", "rsi", "momentum"].includes(s.strategy) ? s.strategy : "combo") as Strategy;
+      const strategy = (STRATEGY_IDS.includes(s.strategy as Strategy) ? s.strategy : "combo") as Strategy;
       const empty = {
         ok: false, strategy, capital, startDate: "", endDate: "", windowDates: [] as string[],
         finalEquity: 0, markedEquity: 0, pnl: 0, pnlPct: 0, totalCharges: 0, closedTrades: 0, wins: 0,
@@ -1141,7 +1350,7 @@ export const Actions = {
       const startDate = dates[0] ?? "", endDate = dates[dates.length - 1] ?? "";
 
       const sim = simulateWindow(usable, dates, strategy, capital, s, `${periodLabel} test`);
-      const strategyComparison = (["combo", "trend", "rsi", "momentum"] as Strategy[]).map((strat) => {
+      const strategyComparison = STRATEGY_IDS.map((strat) => {
         const r = strat === strategy ? sim : simulateWindow(usable, dates, strat, capital, s, `${periodLabel} test`);
         return { strategy: strat, finalEquity: r.finalEquity, pnl: r.pnl, pnlPct: r.pnlPct, trades: r.trades.length };
       });
@@ -1158,6 +1367,7 @@ export const Actions = {
       const universeMedianPct = rets.length ? round2(rets[Math.floor(rets.length / 2)] ?? 0) : 0;
       const universeUpPct = rets.length ? round2((rets.filter((r) => r > 0).length / rets.length) * 100) : 0;
 
+      await recordTrial(ctx, "walk-forward", `${strategy}, last ${days} trading days, capital ₹${capital}`, sim.pnlPct);
       const beat = sim.pnlPct - universeAvgPct;
       const sampleNote = days <= 5
         ? "But 5 days is noise, not proof — one good week does not make an edge."
@@ -1202,6 +1412,7 @@ export const Actions = {
       const usable = quotes.filter((q) => q.bars.length >= 120).map((q) => ({ symbol: q.symbol, bars: q.bars }));
       if (!usable.length) return { ok: false, message: "Not enough cached history to test hypotheses — refresh market data first.", stocksTested: 0, barsPerStock: 0, costNote: "", results: [] };
       const results = HYPOTHESES.map((h) => testHypothesis(h, usable));
+      for (const r of results) await recordTrial(ctx, "hypothesis", r.name, r.outSample.avgRetPct);
       await log(ctx, `Hypothesis lab run on ${usable.length} stocks: ${results.map((r) => `${r.name.split(" (")[0]} OOS avg ${r.outSample.avgRetPct}%/trade (${r.outSample.trades} trades)`).join("; ")}`);
       ctx.invalidateQueries();
       return {
@@ -1308,6 +1519,208 @@ export const Actions = {
       await snapshotEquity(ctx);
       ctx.invalidateQueries();
       return { ok: true, message: `Paper-test opened: ${qty} × ${q.label} @ ₹${q.price.toLocaleString("en-IN")}. Journal will judge whether the alt-data signal earned its keep.` };
+    },
+  }),
+
+  getQuantAnalytics: defineAction({
+    description: "Aladdin-lite risk analytics: market regime exposure scalar, cross-sectional multifactor ranking (vol-adjusted momentum, low-vol, trend; quality/value unavailable without point-in-time fundamentals), portfolio VaR/Expected Shortfall, beta, volatility, sector concentration, stress tests, drawdown ladder state and the trial ledger count.",
+    request: z.object({}),
+    response: z.object({
+      regime: z.object({ label: z.string(), exposureScalar: z.number(), breadthPct: z.number().nullable(), universeVs200Pct: z.number().nullable(), vol20AnnPct: z.number().nullable(), note: z.string() }),
+      factors: z.array(z.object({
+        symbol: z.string(), label: z.string(), sector: z.string(), price: z.number().nullable(), rank: z.number(),
+        composite: z.number(), momentumZ: z.number(), lowVolZ: z.number(), trendZ: z.number(),
+        mom6Pct: z.number().nullable(), mom12Pct: z.number().nullable(), volAnnPct: z.number().nullable(),
+      })),
+      factorUniverse: z.number(),
+      portfolio: z.object({
+        equity: z.number(), holdingsValue: z.number(), cashPct: z.number(), positions: z.number(),
+        var95_1d: z.number(), var99_1d: z.number(), es95_1d: z.number(), var95_10d: z.number(),
+        volAnnPct: z.number(), beta: z.number(), avgCorrelation: z.number().nullable(),
+        drawdownPct: z.number(), drawdownNote: z.string(), riskScalar: z.number(),
+        sectorExposure: z.array(z.object({ sector: z.string(), value: z.number(), pct: z.number() })),
+        stress: z.array(z.object({ name: z.string(), pnl: z.number(), note: z.string() })),
+        note: z.string(),
+      }),
+      trials: z.object({ count: z.number(), recent: z.array(z.object({ kind: z.string(), detail: z.string(), resultPct: z.number().nullable(), createdAt: z.string() })) }),
+    }),
+    async handler(ctx) {
+      const s = await ensureSettings(ctx);
+      const db = ctx.db<typeof schema>();
+      const quotes = await loadQuotes(ctx);
+      const regime = marketRegime(quotes);
+      const factors = factorTable(quotes);
+      const holds = await db.select().from(schema.holdings);
+      const priceOf = new Map(quotes.map((q) => [q.symbol, q.price]));
+      const sectorOf = new Map(quotes.map((q) => [q.symbol, q.sector]));
+      const labelOf = new Map(quotes.map((q) => [q.symbol, q.label]));
+      const holdingsValue = holds.reduce((sum, h) => sum + h.qty * (priceOf.get(h.symbol) ?? h.avgPrice), 0);
+      const equity = s.cash + holdingsValue;
+      const snaps = await db.select().from(schema.equitySnapshots).orderBy(asc(schema.equitySnapshots.id));
+      const peak = Math.max(equity, s.initialCapital, ...snaps.map((x) => x.equity));
+      const dd = drawdownScalar(equity, peak);
+
+      // Historical-simulation VaR/ES from the actual holdings' daily returns.
+      const calCounts = new Map<string, number>();
+      for (const q of quotes) for (const b of q.bars) calCounts.set(b.date, (calCounts.get(b.date) ?? 0) + 1);
+      const calendar = [...calCounts.entries()].filter(([, n]) => n >= quotes.length * 0.8).map(([d]) => d).sort().slice(-251);
+      const closeOn = (sym: string, date: string): number | null => {
+        const q = quotes.find((x) => x.symbol === sym);
+        if (!q) return null;
+        let last: number | null = null;
+        for (const b of q.bars) { if (b.date <= date) last = b.close; else break; }
+        return last;
+      };
+      const portRets: number[] = [];
+      const perStockRets = new Map<string, number[]>();
+      for (let i = 1; i < calendar.length; i++) {
+        const d0 = calendar[i - 1] ?? "", d1 = calendar[i] ?? "";
+        let r = 0;
+        for (const h of holds) {
+          const a = closeOn(h.symbol, d0), b = closeOn(h.symbol, d1);
+          const w = equity > 0 ? (h.qty * (priceOf.get(h.symbol) ?? h.avgPrice)) / equity : 0;
+          const sr = a && b ? b / a - 1 : 0;
+          r += w * sr;
+          const arr = perStockRets.get(h.symbol) ?? []; arr.push(sr); perStockRets.set(h.symbol, arr);
+        }
+        portRets.push(r);
+      }
+      const sorted = [...portRets].sort((a, b) => a - b);
+      const quantileLoss = (q: number) => {
+        if (!sorted.length || !holds.length) return 0;
+        const v = sorted[Math.max(0, Math.floor((1 - q) * sorted.length) - 1)] ?? 0;
+        return round2(Math.max(0, -v * equity));
+      };
+      const tail = sorted.slice(0, Math.max(1, Math.floor(0.05 * sorted.length)));
+      const es95 = holds.length && tail.length ? round2(Math.max(0, -(tail.reduce((a, b) => a + b, 0) / tail.length) * equity)) : 0;
+      const volAnn = round2(stdev(portRets) * Math.sqrt(252) * 100);
+      // Beta vs equal-weight universe.
+      const uni = universeSeries(quotes);
+      const uniByDate = new Map(uni.map((x) => [x.date, x.level]));
+      const uniRets: number[] = [];
+      for (let i = 1; i < calendar.length; i++) {
+        const a = uniByDate.get(calendar[i - 1] ?? ""), b = uniByDate.get(calendar[i] ?? "");
+        uniRets.push(a && b ? b / a - 1 : 0);
+      }
+      const cov = (xs: number[], ys: number[]) => {
+        const n = Math.min(xs.length, ys.length); if (!n) return 0;
+        const mx = xs.reduce((a, b) => a + b, 0) / n, my = ys.reduce((a, b) => a + b, 0) / n;
+        return xs.slice(0, n).reduce((sum, x, i) => sum + (x - mx) * ((ys[i] ?? 0) - my), 0) / n;
+      };
+      const beta = holds.length && stdev(uniRets) > 0 ? round2(cov(portRets, uniRets) / (stdev(uniRets) ** 2)) : 0;
+      const corrPairs: number[] = [];
+      const syms = [...perStockRets.keys()];
+      for (let i = 0; i < syms.length; i++) for (let j = i + 1; j < syms.length; j++) {
+        const a = perStockRets.get(syms[i] ?? "") ?? [], b = perStockRets.get(syms[j] ?? "") ?? [];
+        if (stdev(a) > 0 && stdev(b) > 0) corrPairs.push(cov(a, b) / (stdev(a) * stdev(b)));
+      }
+      const sectorMap = new Map<string, number>();
+      for (const h of holds) {
+        const sec = sectorOf.get(h.symbol) ?? "My added";
+        sectorMap.set(sec, (sectorMap.get(sec) ?? 0) + h.qty * (priceOf.get(h.symbol) ?? h.avgPrice));
+      }
+      const sectorExposure = [...sectorMap.entries()].map(([sector, value]) => ({
+        sector, value: round2(value), pct: equity ? round2((value / equity) * 100) : 0,
+      })).sort((a, b) => b.value - a.value);
+      const biggest = [...holds].sort((a, b) => b.qty * (priceOf.get(b.symbol) ?? b.avgPrice) - a.qty * (priceOf.get(a.symbol) ?? a.avgPrice))[0];
+      const biggestValue = biggest ? biggest.qty * (priceOf.get(biggest.symbol) ?? biggest.avgPrice) : 0;
+      const stress = [
+        { name: "Market −10%", pnl: round2(-0.10 * beta * equity), note: "Beta-scaled; correlations jump toward 1 in crashes, so treat as a floor, not a cap." },
+        { name: "Market −20%", pnl: round2(-0.20 * beta * equity), note: "2008/2020-style leg. Stops may not fill at the stop price in gaps/circuits." },
+        { name: "Market −30%", pnl: round2(-0.30 * beta * equity), note: "Tail scenario. Recovery from −30% needs +43% just to break even." },
+        { name: biggest ? `Biggest holding (${labelOf.get(biggest.symbol) ?? biggest.symbol}) −30%` : "Single-name −30%", pnl: round2(-0.30 * biggestValue), note: "One bad result/fraud headline in your largest position." },
+        { name: sectorExposure[0] ? `Largest sector (${sectorExposure[0].sector}) −15%` : "Sector shock −15%", pnl: round2(-0.15 * (sectorExposure[0]?.value ?? 0)), note: "Sector-wide shock (policy, rates, commodity)." },
+        { name: "Liquidity freeze (exit costs ×5)", pnl: round2(-(holdingsValue * CHARGE_PCT * 5) / 100), note: "Spreads widen, lower-circuit locks block exits; cost of getting out, not price fall." },
+      ];
+      const trialRows = await db.select().from(schema.trialLedger).orderBy(desc(schema.trialLedger.id)).limit(12);
+      const allTrials = await db.select().from(schema.trialLedger);
+      return {
+        regime,
+        factors: factors.slice(0, 30).map((f) => ({
+          symbol: f.symbol, label: f.label, sector: f.sector, price: f.price, rank: f.rank,
+          composite: f.composite, momentumZ: f.momentumZ, lowVolZ: f.lowVolZ, trendZ: f.trendZ,
+          mom6Pct: f.mom6Pct, mom12Pct: f.mom12Pct, volAnnPct: f.volAnnPct,
+        })),
+        factorUniverse: factors.length,
+        portfolio: {
+          equity: round2(equity), holdingsValue: round2(holdingsValue),
+          cashPct: equity ? round2((s.cash / equity) * 100) : 100, positions: holds.length,
+          var95_1d: quantileLoss(0.95), var99_1d: quantileLoss(0.99), es95_1d: es95,
+          var95_10d: round2(quantileLoss(0.95) * Math.sqrt(10)),
+          volAnnPct: volAnn, beta,
+          avgCorrelation: corrPairs.length ? round2(corrPairs.reduce((a, b) => a + b, 0) / corrPairs.length) : null,
+          drawdownPct: dd.drawdownPct, drawdownNote: dd.note,
+          riskScalar: round2(regime.exposureScalar * dd.scalar),
+          sectorExposure, stress,
+          note: holds.length
+            ? "VaR is a threshold, not a maximum loss: on the worst 5% of days losses exceeded VaR95, averaging Expected Shortfall. Historical VaR assumes the last ~250 days resemble tomorrow — in a regime break it understates risk."
+            : "No holdings right now, so portfolio VaR/ES/stress are zero — cash has no market risk and also earns nothing. Run the algo or paper-buy to see live risk numbers.",
+        },
+        trials: {
+          count: allTrials.length,
+          recent: trialRows.map((r) => ({ kind: r.kind, detail: r.detail, resultPct: r.resultPct, createdAt: r.createdAt.toISOString() })),
+        },
+      };
+    },
+  }),
+
+  runValidation: defineAction({
+    description: "Walk-forward validation of the selected strategy: four consecutive 22-trading-day out-of-sample folds (each starting in cash, no lookahead), stitched equity, annualised Sharpe, deflated Sharpe corrected for every trial in the ledger, and a 2x-cost stress rerun. Read-only; paper portfolio untouched.",
+    request: z.object({ capital: z.number().min(1000).max(10000000).optional() }),
+    response: z.object({
+      ok: z.boolean(), message: z.string(), strategy: z.string(), capital: z.number(),
+      folds: z.array(z.object({ from: z.string(), to: z.string(), pnl: z.number(), pnlPct: z.number(), maxDrawdownPct: z.number(), trades: z.number() })),
+      stitchedPnlPct: z.number(), sharpeAnn: z.number(), deflatedSharpe: z.number(), trialCount: z.number(),
+      costStressPnlPct: z.number(), verdict: z.string(),
+    }),
+    async handler(ctx, args) {
+      const s = await ensureSettings(ctx);
+      const capital = args.capital ?? 100000;
+      const strategy = (STRATEGY_IDS.includes(s.strategy as Strategy) ? s.strategy : "combo") as Strategy;
+      const empty = { ok: false, strategy, capital, folds: [], stitchedPnlPct: 0, sharpeAnn: 0, deflatedSharpe: 0, trialCount: 0, costStressPnlPct: 0, verdict: "" };
+      let quotes = await loadQuotes(ctx);
+      if (quotes.filter((q) => q.bars.length >= 150).length < 20) {
+        try { await refreshQuotes(ctx); quotes = await loadQuotes(ctx); } catch { /* cache */ }
+      }
+      const usable = quotes.filter((q) => q.bars.length >= 150);
+      if (usable.length < 20) return { ...empty, message: "Not enough cached history for walk-forward validation — refresh market data first." };
+      const dateCounts = new Map<string, number>();
+      for (const q of usable) for (const b of q.bars) dateCounts.set(b.date, (dateCounts.get(b.date) ?? 0) + 1);
+      const calendar = [...dateCounts.entries()].filter(([, n]) => n >= usable.length * 0.8).map(([d]) => d).sort();
+      const FOLD = 22, NFOLD = 4;
+      if (calendar.length < FOLD * NFOLD + 1) return { ...empty, message: "Price history too short for four 22-day folds." };
+      const folds: { from: string; to: string; pnl: number; pnlPct: number; maxDrawdownPct: number; trades: number }[] = [];
+      const dailyReturns: number[] = [];
+      let equityMult = 1, costMultEquity = 1;
+      for (let f = NFOLD - 1; f >= 0; f--) {
+        const end = calendar.length - f * FOLD;
+        const dates = calendar.slice(end - FOLD - 1, end);
+        const sim = simulateWindow(usable, dates, strategy, capital, s, "validation fold");
+        const sim2x = simulateWindow(usable, dates, strategy, capital, s, "validation fold", 2);
+        folds.push({
+          from: dates[1] ?? "", to: dates[dates.length - 1] ?? "",
+          pnl: sim.pnl, pnlPct: sim.pnlPct, maxDrawdownPct: sim.maxDrawdownPct, trades: sim.trades.length,
+        });
+        let prev = capital;
+        for (const day of sim.daily.slice(1)) { dailyReturns.push(prev > 0 ? day.equity / prev - 1 : 0); prev = day.equity; }
+        equityMult *= 1 + sim.pnlPct / 100;
+        costMultEquity *= 1 + sim2x.pnlPct / 100;
+      }
+      const stitchedPnlPct = round2((equityMult - 1) * 100);
+      const costStressPnlPct = round2((costMultEquity - 1) * 100);
+      await recordTrial(ctx, "validation", `${strategy} walk-forward 4x22d, capital ₹${capital}`, stitchedPnlPct);
+      const trialCount = (await ctx.db<typeof schema>().select().from(schema.trialLedger)).length;
+      const { sharpeAnn, dsr } = deflatedSharpe(dailyReturns, trialCount);
+      const verdict = dsr >= 0.95 && costStressPnlPct > 0
+        ? "Passes this bar: deflated Sharpe ≥0.95 after correcting for every trial logged, and still profitable at 2× costs. Still paper-trade for months — this is necessary, not sufficient."
+        : dsr >= 0.8
+          ? "Promising but not proven: deflated Sharpe below the 0.95 bar once trial count is counted. More out-of-sample paper time, not more parameter tuning."
+          : "Not proven: after correcting for the number of trials run, this Sharpe could plausibly be luck. Do not risk real money on it yet — keep paper-trading and logging trials honestly.";
+      return {
+        ok: true,
+        message: `Four consecutive 22-day folds, each starting in cash with decisions only on data available that close (no lookahead), charges + slippage included, liquidated at each fold end. Survivorship caveat: scan list is today's liquid universe. Deflated Sharpe (approx.) corrects for all ${trialCount} trials in the ledger — every backtest you run makes the bar higher, which is the point.`,
+        strategy, capital, folds, stitchedPnlPct, sharpeAnn, deflatedSharpe: dsr, trialCount, costStressPnlPct, verdict,
+      };
     },
   }),
 } satisfies ActionsModule;

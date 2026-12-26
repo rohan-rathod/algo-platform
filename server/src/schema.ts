@@ -79,3 +79,13 @@ export const equitySnapshots = sqliteTable("equity_snapshots", {
   holdingsValue: real("holdings_value").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
 });
+
+// Every backtest / walk-forward / lab run is a hypothesis trial. Logging all
+// of them (not just the winners) is what makes deflated-Sharpe honesty possible.
+export const trialLedger = sqliteTable("trial_ledger", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind").notNull(),
+  detail: text("detail").notNull(),
+  resultPct: real("result_pct"),
+  createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
+});

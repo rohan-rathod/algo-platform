@@ -12,7 +12,7 @@ const FIELDS = actionFields<typeof Actions>();
 
 type Dash = ApiResponse<typeof api, "getDashboard">;
 type Quote = Dash["quotes"][number];
-type Tab = "desk" | "fiveday" | "alt" | "signals" | "lab" | "backtest" | "journal" | "risk";
+type Tab = "desk" | "quant" | "fiveday" | "alt" | "signals" | "lab" | "backtest" | "journal" | "risk";
 
 const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 const inr2 = (n: number) => "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -54,6 +54,7 @@ const STRATEGIES = [
   { id: "trend", name: "Trend Following", desc: "Buys when 20-day average is above 50-day and price is above both. Exits when trend flips down." },
   { id: "rsi", name: "RSI Mean Reversion", desc: "Buys oversold dips (RSI < 35), sells when RSI > 65. Fights the trend on purpose — risky in crashes." },
   { id: "momentum", name: "Momentum", desc: "Buys stocks up >5% in 20 days and above their 20-day average. Exits when momentum turns negative." },
+  { id: "multifactor", name: "Multifactor (Pro)", desc: "BlackRock/NSE-style factor ranking: vol-adjusted 6/12-month momentum + low-volatility + trend, z-scored across the whole universe. Buys only top-30 ranks, exits if rank decays past 75 (buffer cuts churn). Quality/value factors need fundamentals our feed lacks — shown unavailable, never faked." },
 ] as const;
 
 export function App() {
@@ -136,6 +137,7 @@ export function App() {
                 <p className="mt-3 text-sm text-[var(--dim)]">Equity curve will draw itself as snapshots build up — every refresh, trade and algo run adds a point.</p>
               )}
               <p className="mt-2 font-mono text-xs text-[var(--dim)]">
+                Regime: <strong className="text-[var(--text)]">{d.regime.label}</strong> · risk scalar {d.regime.exposureScalar}× · breadth {d.regime.breadthPct ?? "—"}% above 200DMA · vol {d.regime.vol20AnnPct ?? "—"}%<br />
                 Scanning <strong className="text-[var(--text)]">{d.universeCount} stocks</strong> · breadth: <span className="text-[var(--up)]">{d.breadth.buy} BUY</span> · {d.breadth.watch} WATCH · {d.breadth.hold} HOLD · {d.breadth.avoid} AVOID · <span className="text-[var(--down)]">{d.breadth.sell} SELL</span>
               </p>
             </section>
@@ -144,7 +146,7 @@ export function App() {
 
             {/* Tabs */}
             <nav aria-label="Sections" className="sticky top-0 z-10 -mx-4 mt-4 flex flex-wrap gap-1 bg-[var(--bg)] px-4 py-2">
-              {([["desk", "Algo Desk"], ["fiveday", "⏱ 5-Day / 1-Month Test"], ["alt", "🇮🇳 Alt-Data Index"], ["signals", "All Stocks"], ["lab", "Hypothesis Lab"], ["backtest", "Backtest"], ["journal", "Journal"], ["risk", "Risk & Learn"]] as [Tab, string][]).map(([id, label]) => (
+              {([["desk", "Algo Desk"], ["quant", "🏦 Quant Risk"], ["fiveday", "⏱ 5-Day / 1-Month Test"], ["alt", "🇮🇳 Alt-Data Index"], ["signals", "All Stocks"], ["lab", "Hypothesis Lab"], ["backtest", "Backtest"], ["journal", "Journal"], ["risk", "Risk & Learn"]] as [Tab, string][]).map(([id, label]) => (
                 <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
                   className={`shrink-0 rounded-full px-4 py-2 font-mono text-sm font-semibold ${tab === id ? "bg-[var(--text)] text-[var(--bg)]" : "border border-[var(--border)] bg-[var(--surface)]"}`}>
                   {label}
@@ -152,6 +154,7 @@ export function App() {
               ))}
             </nav>
 
+            {tab === "quant" && <Quant d={d} onErr={onErr} />}
             {tab === "desk" && <Desk d={d} runAlgo={runAlgo} setNotice={setNotice} invalidate={invalidate} onErr={onErr} goSignals={() => setTab("signals")} />}
             {tab === "fiveday" && <FiveDayTest />}
             {tab === "alt" && <AltData setNotice={setNotice} invalidate={invalidate} onErr={onErr} />}
@@ -720,6 +723,248 @@ function AltData({ setNotice, invalidate, onErr }: { setNotice: (s: string) => v
   );
 }
 
+function Quant({ d, onErr }: { d: Dash; onErr: (e: unknown) => void }) {
+  const q = useQuery({ queryKey: ["quant"], queryFn: () => api.getQuantAnalytics({}) });
+  const [capital, setCapital] = useState(100000);
+  const val = useMutation({ mutationFn: () => api.runValidation({ capital }), onError: onErr, onSuccess: () => q.refetch() });
+  const r = q.data;
+  const v = val.data;
+  // Position sizing calculator (fixed-fractional + vol target + Kelly ceiling)
+  const [entry, setEntry] = useState("1000");
+  const [stop, setStop] = useState("950");
+  const [riskPct, setRiskPct] = useState("1");
+  const [winRate, setWinRate] = useState("45");
+  const [winLoss, setWinLoss] = useState("1.8");
+  const e = Number(entry) || 0, st = Number(stop) || 0, rp = Number(riskPct) || 0;
+  const riskPerShare = Math.abs(e - st);
+  const ffQty = e > 0 && riskPerShare > 0 ? Math.floor((d.equity * rp) / 100 / riskPerShare) : 0;
+  const ffValue = ffQty * e;
+  const pWin = (Number(winRate) || 0) / 100, b = Number(winLoss) || 0;
+  const kelly = b > 0 ? pWin - (1 - pWin) / b : 0;
+  const quarterKellyPct = Math.max(0, kelly * 25);
+  // India delivery cost stack (secondary Sep-Oct 2026 schedules; verify before live)
+  const [tradeValue, setTradeValue] = useState("100000");
+  const tv = Number(tradeValue) || 0;
+  const costs = [
+    ["STT (delivery, 0.1% buy + 0.1% sell)", tv * 0.002],
+    ["Stamp duty (buyer, 0.015%)", tv * 0.00015],
+    ["Exchange charge (₹307/crore/side)", (tv / 1e7) * 307 * 2],
+    ["SEBI fee (₹10/crore/side)", (tv / 1e7) * 10 * 2],
+    ["DP charge on sell (~₹18/scrip)", 18],
+    ["GST 18% on (exchange+SEBI; brokerage varies)", ((tv / 1e7) * 317 * 2) * 0.18],
+  ] as const;
+  const totalCost = costs.reduce((s, [, x]) => s + x, 0);
+  const inputCls = "mt-1 block w-full rounded border border-[var(--border)] bg-[var(--bg)] px-3 py-2 font-mono text-base text-[var(--text)]";
+  return (
+    <div className="mt-2 space-y-5">
+      <section className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="font-mono text-lg font-bold">🏦 Quant Risk — Aladdin-lite, retail scale</h2>
+          <span className="rounded bg-[var(--warn)] px-2 py-0.5 font-mono text-xs font-bold text-black">PAPER ONLY</span>
+        </div>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Professional desks do not earn daily by prediction — they survive by risk control, factor discipline and honest validation.
+          This page is that machinery on your paper portfolio: regime exposure scaler, factor ranking, VaR/stress, sizing maths,
+          walk-forward validation with a trial ledger, and the SEBI gate before any real money. No profit is promised; most retail
+          active trading loses money after costs, and a good paper result is weak evidence of a live edge.
+        </p>
+        {q.isPending && <p className="py-6 text-center font-mono text-sm text-[var(--dim)]">Computing factors, VaR and stress across {d.universeCount} stocks…</p>}
+        {q.error && <p role="alert" className="mt-2 text-sm text-[var(--down)]">{q.error instanceof Error ? q.error.message : "Quant analytics failed."}</p>}
+        {r && (
+          <>
+            <div className="mt-3 grid grid-cols-2 gap-3 font-mono text-sm sm:grid-cols-4">
+              <div><p className="text-xs text-[var(--dim)]">REGIME</p><p className="font-bold">{r.regime.label}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">RISK SCALAR (REGIME × DRAWDOWN)</p><p className="font-bold">{r.portfolio.riskScalar.toFixed(2)}×</p></div>
+              <div><p className="text-xs text-[var(--dim)]">BREADTH &gt;200DMA</p><p className="font-bold">{r.regime.breadthPct ?? "—"}%</p></div>
+              <div><p className="text-xs text-[var(--dim)]">UNIVERSE VOL (20D, ANN.)</p><p className="font-bold">{r.regime.vol20AnnPct ?? "—"}%</p></div>
+            </div>
+            <p className="mt-2 text-xs text-[var(--dim)]">{r.regime.note} {r.portfolio.drawdownNote}</p>
+          </>
+        )}
+      </section>
+
+      {r && (
+        <>
+          <section aria-label="Portfolio risk" className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
+            <h3 className="font-mono font-bold">Portfolio risk ({r.portfolio.positions} positions · cash {r.portfolio.cashPct}%)</h3>
+            <div className="mt-3 grid grid-cols-2 gap-3 font-mono text-sm sm:grid-cols-4">
+              <div><p className="text-xs text-[var(--dim)]">VaR 95% (1-DAY)</p><p className="text-lg font-bold text-[var(--down)]">{inr(r.portfolio.var95_1d)}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">VaR 99% (1-DAY)</p><p className="text-lg font-bold text-[var(--down)]">{inr(r.portfolio.var99_1d)}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">EXPECTED SHORTFALL 95%</p><p className="text-lg font-bold text-[var(--down)]">{inr(r.portfolio.es95_1d)}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">VaR 95% (10-DAY)</p><p className="text-lg font-bold text-[var(--down)]">{inr(r.portfolio.var95_10d)}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">PORTFOLIO VOL (ANN.)</p><p className="font-bold">{r.portfolio.volAnnPct}%</p></div>
+              <div><p className="text-xs text-[var(--dim)]">BETA VS UNIVERSE</p><p className="font-bold">{r.portfolio.beta}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">AVG CORRELATION</p><p className="font-bold">{r.portfolio.avgCorrelation ?? "— (need 2+ holdings)"}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">DRAWDOWN FROM PEAK</p><p className="font-bold text-[var(--down)]">−{r.portfolio.drawdownPct}%</p></div>
+            </div>
+            <p className="mt-2 text-xs text-[var(--dim)]">{r.portfolio.note}</p>
+            {r.portfolio.sectorExposure.length > 0 && (
+              <div className="mt-3">
+                <h4 className="font-mono text-sm font-bold">Sector exposure (cap ~25–30% of equity)</h4>
+                <ul className="mt-1 space-y-1 font-mono text-sm">
+                  {r.portfolio.sectorExposure.map((s) => (
+                    <li key={s.sector} className="flex items-baseline gap-2">
+                      <span>{s.sector}</span>
+                      <span className={`ml-auto font-bold ${s.pct > 30 ? "text-[var(--down)]" : ""}`}>{s.pct}% · {inr(s.value)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <h4 className="mt-4 font-mono text-sm font-bold">Stress tests (what breaks us?)</h4>
+            <ul className="mt-1 divide-y divide-[var(--border)]">
+              {r.portfolio.stress.map((s) => (
+                <li key={s.name} className="py-2">
+                  <div className="flex flex-wrap items-baseline gap-x-3 font-mono text-sm">
+                    <span className="font-semibold">{s.name}</span>
+                    <span className={`ml-auto font-bold ${cls(s.pnl)}`}>{s.pnl >= 0 ? "+" : "−"}{inr(Math.abs(s.pnl))}</span>
+                  </div>
+                  <p className="text-xs text-[var(--dim)]">{s.note}</p>
+                </li>
+              ))}
+            </ul>
+          </section>
+
+          <section aria-label="Factor ranking" className="overflow-hidden rounded-[var(--radius)] bg-[var(--surface)]">
+            <div className="p-4 pb-2">
+              <h3 className="font-mono font-bold">Multifactor ranking — top 30 of {r.factorUniverse}</h3>
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                NSE-style definitions: momentum = 6/12-month return adjusted for volatility; low-vol = 1-year SD of daily log returns;
+                trend = distance above 200DMA. Equal-weight winsorised z-scores. The Multifactor (Pro) strategy buys only from this
+                top-30 and exits past rank 75. <strong>Quality (ROE, debt/equity, EPS stability) and value (E/P, B/P, S/P, yield) are
+                unavailable</strong> — our feed has no point-in-time fundamentals, and inventing them would embed lookahead. Factor
+                histories before index launch are back-calculated; every factor has long droughts (value ~2010–20, momentum crash Mar 2020). Note: NSE factor indices hold 30–50 names; our 5-position concentrated version is far noisier — validation below may (and currently does) fail it. That failure is information, not a bug.
+              </p>
+            </div>
+            <ul className="divide-y divide-[var(--border)]">
+              {r.factors.map((f) => (
+                <li key={f.symbol} className="flex items-center gap-3 p-3">
+                  <span className="w-8 shrink-0 text-center font-mono font-bold">#{f.rank}</span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-mono font-bold">{f.label} <span className="text-xs font-normal text-[var(--dim)]">{f.sector}</span></p>
+                    <p className="font-mono text-xs text-[var(--dim)]">mom z {f.momentumZ} · low-vol z {f.lowVolZ} · trend z {f.trendZ} · 6m {pct(f.mom6Pct)} · vol {f.volAnnPct ?? "—"}%</p>
+                  </div>
+                  <div className="text-right font-mono">
+                    <p className="font-semibold">{f.price != null ? inr2(f.price) : "—"}</p>
+                    <p className={`text-xs font-bold ${cls(f.composite)}`}>composite {f.composite}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+
+      <section aria-label="Walk-forward validation" className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
+        <h3 className="font-mono font-bold">Walk-forward validation + deflated Sharpe</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Four consecutive 22-day out-of-sample folds of your selected strategy ({d.settings.strategy}), each starting in cash,
+          no lookahead, costs included — plus a 2×-cost stress. Every backtest, lab run and validation is written to the trial
+          ledger ({r ? r.trials.count : "…"} trials so far); deflated Sharpe corrects for that count, so cherry-picking the best
+          run stops working. Bar: DSR ≥ 0.95 and still profitable at 2× costs.
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2" role="group" aria-label="Validation capital">
+          {[1000, 10000, 100000].map((c) => (
+            <button key={c} type="button" aria-pressed={capital === c} onClick={() => setCapital(c)}
+              className={`rounded-full px-4 py-2 font-mono text-sm font-bold ${capital === c ? "bg-[var(--text)] text-[var(--bg)]" : "border border-[var(--border)]"}`}>{inr(c)}</button>
+          ))}
+          <button type="button" disabled={val.isPending} onClick={() => val.mutate()}
+            className="rounded bg-[var(--accent)] px-5 py-2 font-mono font-bold text-[var(--on-accent)] disabled:opacity-50">
+            {val.isPending ? "Running 4 folds ×2 (cost stress)…" : "▶ Run validation"}
+          </button>
+        </div>
+        {v && !v.ok && <p className="mt-2 text-sm text-[var(--down)]">{v.message}</p>}
+        {v?.ok && (
+          <>
+            <div className="mt-3 grid grid-cols-2 gap-3 font-mono text-sm sm:grid-cols-4">
+              <div><p className="text-xs text-[var(--dim)]">STITCHED OOS (≈4 MONTHS)</p><p className={`text-lg font-bold ${cls(v.stitchedPnlPct)}`}>{pct(v.stitchedPnlPct)}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">AT 2× COSTS</p><p className={`text-lg font-bold ${cls(v.costStressPnlPct)}`}>{pct(v.costStressPnlPct)}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">SHARPE (ANN.)</p><p className="text-lg font-bold">{v.sharpeAnn}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">DEFLATED SHARPE ({v.trialCount} TRIALS)</p><p className={`text-lg font-bold ${v.deflatedSharpe >= 0.95 ? "text-[var(--up)]" : "text-[var(--warn)]"}`}>{v.deflatedSharpe.toFixed(2)}</p></div>
+            </div>
+            <ul className="mt-3 divide-y divide-[var(--border)] font-mono text-sm">
+              {v.folds.map((f) => (
+                <li key={f.from} className="flex flex-wrap items-baseline gap-x-3 py-2">
+                  <span>{fmtPriceDate(f.from)} → {fmtPriceDate(f.to)}</span>
+                  <span className="text-xs text-[var(--dim)]">{f.trades} trades · max DD −{f.maxDrawdownPct}%</span>
+                  <span className={`ml-auto font-bold ${cls(f.pnl)}`}>{f.pnl >= 0 ? "+" : "−"}{inr(Math.abs(f.pnl))} ({pct(f.pnlPct)})</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-sm font-semibold">{v.verdict}</p>
+            <p className="mt-1 text-xs text-[var(--dim)]">{v.message}</p>
+          </>
+        )}
+        {r && r.trials.recent.length > 0 && (
+          <div className="mt-4">
+            <h4 className="font-mono text-sm font-bold">Trial ledger (recent — winners and losers, all logged)</h4>
+            <ul className="mt-1 space-y-1 font-mono text-xs text-[var(--dim)]">
+              {r.trials.recent.map((t, i) => (
+                <li key={i}>{new Date(t.createdAt).toLocaleDateString("en-IN", { day: "numeric", month: "short" })} · {t.kind} · {t.detail}{t.resultPct != null ? ` · ${pct(t.resultPct)}` : ""}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <section aria-label="Position sizing calculator" className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
+        <h3 className="font-mono font-bold">Position sizing — signal sets drift, sizing sets survival</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">Fixed-fractional: qty = equity × risk% ÷ |entry − stop|, on your paper equity {inr(d.equity)}. Cap any position at 10–20% of equity; total open risk-to-stop ~6–8%. Kelly is a ceiling check only — never full Kelly (it is hypersensitive to overestimated edge).</p>
+        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+          <label className="font-mono text-xs text-[var(--dim)]">ENTRY ₹<input aria-label="Entry price" inputMode="decimal" value={entry} onChange={(ev) => setEntry(ev.target.value.replace(/[^0-9.]/g, ""))} className={inputCls} /></label>
+          <label className="font-mono text-xs text-[var(--dim)]">STOP ₹<input aria-label="Stop price" inputMode="decimal" value={stop} onChange={(ev) => setStop(ev.target.value.replace(/[^0-9.]/g, ""))} className={inputCls} /></label>
+          <label className="font-mono text-xs text-[var(--dim)]">RISK % / IDEA<input aria-label="Risk percent per idea" inputMode="decimal" value={riskPct} onChange={(ev) => setRiskPct(ev.target.value.replace(/[^0-9.]/g, ""))} className={inputCls} /></label>
+          <label className="font-mono text-xs text-[var(--dim)]">WIN RATE %<input aria-label="Assumed win rate percent" inputMode="decimal" value={winRate} onChange={(ev) => setWinRate(ev.target.value.replace(/[^0-9.]/g, ""))} className={inputCls} /></label>
+          <label className="font-mono text-xs text-[var(--dim)]">AVG WIN ÷ LOSS<input aria-label="Average win to loss ratio" inputMode="decimal" value={winLoss} onChange={(ev) => setWinLoss(ev.target.value.replace(/[^0-9.]/g, ""))} className={inputCls} /></label>
+        </div>
+        <p className="mt-3 font-mono text-sm">
+          Fixed-fractional size: <strong>{ffQty} shares</strong> ({inr(ffValue)}, {(d.equity ? (ffValue / d.equity) * 100 : 0).toFixed(1)}% of equity; loss at stop ≈ {inr(ffQty * riskPerShare)}).
+          {ffValue > d.equity * 0.2 && <span className="text-[var(--down)]"> ⚠ Exceeds 20% single-position cap — tight stop, cut qty.</span>}
+        </p>
+        <p className="mt-1 font-mono text-sm">
+          Full Kelly f* = {kelly > 0 ? `${(kelly * 100).toFixed(1)}%` : "≤0 — no edge at these assumptions, do not trade"}.
+          Quarter-Kelly ceiling ≈ <strong>{quarterKellyPct.toFixed(1)}% of equity</strong> (half-Kelly ≈75% of growth at ~half drawdown; quarter ≈44% at ~quarter drawdown).
+          Size for a 2–3× stop-distance gap: stops do not guarantee exits in circuits.
+        </p>
+      </section>
+
+      <section aria-label="India cost stack" className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
+        <h3 className="font-mono font-bold">India delivery cost stack — the silent strategy killer</h3>
+        <div className="mt-2 flex flex-wrap items-end gap-3">
+          <label className="font-mono text-xs text-[var(--dim)]">ROUND-TRIP VALUE ₹
+            <input aria-label="Round trip trade value in rupees" inputMode="numeric" value={tradeValue} onChange={(ev) => setTradeValue(ev.target.value.replace(/[^0-9]/g, ""))} className={inputCls} />
+          </label>
+          <p className="pb-2 font-mono text-sm">explicit ≈ <strong>{inr2(totalCost)}</strong> ({tv ? ((totalCost / tv) * 100).toFixed(2) : "0"}%) before spread/slippage/brokerage</p>
+        </div>
+        <ul className="mt-2 space-y-1 font-mono text-sm">
+          {costs.map(([label, x]) => (
+            <li key={label} className="flex gap-2"><span className="text-[var(--dim)]">{label}</span><span className="ml-auto font-semibold">{inr2(x)}</span></li>
+          ))}
+        </ul>
+        <p className="mt-2 text-xs text-[var(--dim)]">Rates from secondary Sep–Oct 2026 schedules (delivery STT 0.1% each side; ₹1 lakh delivery round trip ≈0.22–0.29% explicit). Finance Acts change these — verify against NSE/broker contract note before any live use. Our paper fills charge 0.12%/side + 0.05% slippage in tests, in line with this stack.</p>
+      </section>
+
+      <section aria-label="Go live gate" className="rounded-[var(--radius)] border-2 border-[var(--warn)] p-4 text-sm leading-relaxed">
+        <h3 className="font-mono font-bold">🚦 Go-live gate — paper → real money (not yet)</h3>
+        <ul className="mt-1 list-inside list-disc text-[var(--dim)]">
+          <li>Frozen strategy + 6–12 months paper across a drawdown; walk-forward DSR ≥0.95 and 2×-cost pass above.</li>
+          <li>SEBI retail algo framework: broker is principal, exchange algo ID per algo, no open APIs — static-IP whitelist + OAuth + 2FA, empanelled providers; black-box (undisclosed logic) = Research Analyst registration. Applicable to all brokers from 1 Apr 2026 per secondary summaries of SEBI&apos;s 30 Sep 2025 glide-path circular — confirm current circulars with your broker/NSE. Pure paper trading sends no exchange orders, so this app does not trigger it; live API orders or offering it to others would.</li>
+          <li>Never promise/claim assured returns; recommending securities without SEBI RA/IA registration is prohibited territory. Get Indian securities-law advice before any public launch or live integration.</li>
+          <li>Capital you can afford to lose entirely, kill-switch drill done, start at 1/10th size. Failing any gate = stay paper.</li>
+        </ul>
+        <p className="mt-2 text-xs text-[var(--dim)]">Research sources (read 27 Dec 2026):{" "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://nsearchives.nseindia.com/web/sites/default/files/2025-02/ind_prs06022025.pdf">NSE MQVLv methodology</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://www.sebi.gov.in/sebi_data/attachdocs/feb-2025/1738665456458.pdf">SEBI retail algo circular 4 Feb 2025</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://www.blackrock.com/aladdin/benefits/risk-managers">BlackRock Aladdin risk</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://www.corr.ai/docs/methodology/deflated-sharpe-ratio">Deflated Sharpe</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://faculty.iima.ac.in/iffm/Indian-Fama-French-Momentum/">IIMA Indian factor library</a>
+          . Aladdin scale figures are BlackRock marketing claims; Indian long-short factor premia (≈10.65% momentum p.a. since 1994, before costs) are not retail long-only returns.
+        </p>
+      </section>
+    </div>
+  );
+}
+
 function Lab({ onErr }: { onErr: (e: unknown) => void }) {
   const lab = useMutation({ mutationFn: () => api.runHypothesisLab({}), onError: onErr });
   const r = lab.data;
@@ -769,7 +1014,7 @@ function Lab({ onErr }: { onErr: (e: unknown) => void }) {
 
 function Backtest({ d, onErr }: { d: Dash; onErr: (e: unknown) => void }) {
   const [symbol, setSymbol] = useState("RELIANCE.NS");
-  const [strategy, setStrategy] = useState<"combo" | "trend" | "rsi" | "momentum">("combo");
+  const [strategy, setStrategy] = useState<"combo" | "trend" | "rsi" | "momentum" | "multifactor">("combo");
   const [capital, setCapital] = useState("100000");
   const bt = useMutation({
     mutationFn: () => api.runBacktest({ symbol, strategy, capital: Math.max(1000, Number(capital) || 100000) }),
@@ -911,7 +1156,7 @@ function Risk({ d, setNotice, invalidate, onErr }: {
   const [confirmReset, setConfirmReset] = useState(false);
   const save = useMutation({
     mutationFn: () => api.updateSettings({
-      strategy: form.strategy as "combo" | "trend" | "rsi" | "momentum",
+      strategy: form.strategy as "combo" | "trend" | "rsi" | "momentum" | "multifactor",
       algoEnabled: form.algoEnabled, killSwitch: form.killSwitch,
       positionSizePct: Number(form.positionSizePct), maxPositionPct: Number(form.maxPositionPct),
       maxPositions: Number(form.maxPositions), stopLossPct: Number(form.stopLossPct),

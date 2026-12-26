@@ -29,6 +29,13 @@
       "when": 1798316159101,
       "tag": "0004_stock_universe_and_custom_stocks",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798319720835,
+      "tag": "0005_trial_ledger",
+      "breakpoints": true
     }
   ]
 }

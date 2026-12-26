@@ -48,3 +48,21 @@
 - GitHub OAuth connected as rohan-rathod (verified via get_me). create_repository failed: `403 Resource not accessible by integration` — the Muse GitHub App cannot create repositories. No repo was created and nothing was pushed.
 - Prepared for push: README.md + .gitignore added; snapshot = 25 UTF-8 source files (~199 KB), secret scan clean. Excluded: app.db (paper portfolio data), node_modules, audits, build output, icon.webp (binary).
 - Next step: user creates an empty private repo named `algo-platform` on github.com and grants the Muse app access to it (All repositories, or select it), then the snapshot push can run.
+
+## Update 2026-12-27 — GitHub push completed
+- User created empty private repo `rohan-rathod/algo-platform` and granted Muse app access (verified: explicit `409 Git Repository is empty`, not 404).
+- Pushed prepared 25-file UTF-8 snapshot (~200 KB, secret scan clean; excluded app.db, node_modules, audits, build output, icon.webp) to `main` via github push-files.
+- Verified on GitHub: head commit `5ea28e8ed2d736b937f6021aeddefe78d60c4109` ("Algo Platform: paper trading algo for Indian stocks (initial snapshot)") on top of provider-generated "Initial commit" `47fb9f68041d8e97839eb4097af84a46a5057e88`; root/client/src/server/src/drizzle listings match the 25 files; README.md is the project's own. Sync record saved adjacent to source dir.
+
+## Update 2026-12-27 — professional quant upgrade (deep-research based)
+- User request: make the app earn daily, add features, analyse notes/articles, precise professional algo like BlackRock developer; paper first, real money only after profit.
+- Research: professional-algo-platform deep research (report read 27 Dec 2026; index-only evidence, hedges carried into UI copy). Sources embedded in Quant tab: NSE MQVLv https://nsearchives.nseindia.com/web/sites/default/files/2025-02/ind_prs06022025.pdf ; SEBI circular https://www.sebi.gov.in/sebi_data/attachdocs/feb-2025/1738665456458.pdf ; Aladdin https://www.blackrock.com/aladdin/benefits/risk-managers ; DSR https://www.corr.ai/docs/methodology/deflated-sharpe-ratio ; IIMA https://faculty.iima.ac.in/iffm/Indian-Fama-French-Momentum/
+- Built: multifactor strategy (vol-adjusted 6/12m momentum + low-vol + trend z-scores, top-30 entry / rank-75 exit buffer; quality/value unavailable without point-in-time fundamentals — not faked), regime risk scaler (breadth/200DMA/vol -> 1/0.7/0.4) + drawdown ladder (-5/-10/-15%) applied to algo sizing, pre-trade rejection checks (stale quote, 1% ADV participation cap, sector cap), Quant Risk tab (VaR95/99, ES, beta, correlation, sector exposure, 6 stress tests), walk-forward validation 4x22d folds + 2x-cost stress + deflated Sharpe, trial ledger table logging every backtest/lab/validation, position-sizing (fixed-fractional + quarter-Kelly ceiling) and India delivery cost-stack calculators, SEBI go-live gate. No daily-profit claim anywhere; paper only.
+
+## Update 2026-12-27 — README user guide
+- User request: put all usage detail in the README so anyone can understand how to use the platform; English only.
+- README rewritten as a full user guide: paper-only/no-guarantee, delayed data and weekend-frozen equity (₹99,822 example), all 9 tabs, Run Algo vs manual buy/sell, auto-trading OFF by default + weekday ~15:45 IST refresh, entry/exit rules (stop-loss -5%, take-profit +12%), risk limits, strategies, honest backtest/validation results, private GitHub repo, setup/run limits, SEBI go-live gate, FAQ.
+- README update pushed to rohan-rathod/algo-platform main (see sync record adjacent to source dir).
+
+## Update 2026-12-27 — latest code snapshot pushed to GitHub
+- User asked whether the latest code was pushed; full latest snapshot (26 UTF-8 source files incl. Quant Risk upgrade and drizzle/0005_trial_ledger.sql; excluded app.db, node_modules, dist, audits, build output, icon.webp) pushed to rohan-rathod/algo-platform main on top of README commit 078b19f. Commit SHA recorded in the adjacent muse-github snapshot sync record.
