@@ -40,8 +40,74 @@ const ALIASES: Record<string, string> = {
   HUL: "HINDUNILVR.NS", AIRTEL: "BHARTIARTL.NS", JIO: "JIOFIN.NS",
 };
 
-const CHARGE_PCT = 0.12; // per side, estimated brokerage+STT+exchange+GST for delivery
-const SLIPPAGE_PCT = 0.05; // per side, applied in backtests / hypothesis lab
+// ---------- Execution cost engine (Phase 0 of the professional roadmap) ----------
+// Itemised NSE delivery cost stack, replacing the old flat 0.12%/side guess.
+// Rates: Dec-2026 secondary sources citing Zerodha/NSE circulars (research
+// report 2026-12-27, index-only evidence) — re-verify against official
+// circulars before any live use; historical rates differ. Brokerage assumed
+// ₹0 (discount-broker delivery); other brokers differ.
+//   STT 0.1% buy + 0.1% sell · stamp duty 0.015% buy only
+//   NSE transaction 0.00307%/side · SEBI fee 0.0001%/side (₹10/crore)
+//   GST 18% on (exchange + SEBI) · DP flat ₹15.34 per scrip per sell-day
+// Round trip ≈ 22.2bp + DP/position value (flat DP punishes small positions).
+// Implicit cost: half-spread tier by liquidity + square-root market impact
+// (impact_bps ≈ 0.5 · σ_daily_bps · sqrt(Q/ADV)); at retail size impact is
+// usually smaller than half-spread. Turnover budget is a design constraint:
+// turning over 100% of the book monthly costs ~2.7%/yr statutory alone.
+const DP_CHARGE_INR = 15.34;
+function explicitCostInr(side: "BUY" | "SELL", valueInr: number): number {
+  if (valueInr <= 0) return 0;
+  const stt = valueInr * 0.001;
+  const stamp = side === "BUY" ? valueInr * 0.00015 : 0;
+  const exchange = valueInr * 0.0000307;
+  const sebi = valueInr * 0.000001;
+  const gst = (exchange + sebi) * 0.18;
+  const dp = side === "SELL" ? DP_CHARGE_INR : 0;
+  return stt + stamp + exchange + sebi + gst + dp;
+}
+function halfSpreadBps(avgTradedValueInr: number | null): number {
+  if (avgTradedValueInr == null) return 15;
+  if (avgTradedValueInr >= 50e7) return 2;   // ≥ ₹50cr/day
+  if (avgTradedValueInr >= 10e7) return 5;   // ≥ ₹10cr/day
+  return 15;
+}
+function impactBps(orderValueInr: number, avgTradedValueInr: number | null, dailyVolPct: number | null): number {
+  if (!avgTradedValueInr || avgTradedValueInr <= 0 || orderValueInr <= 0) return 0;
+  const sigmaBps = (dailyVolPct ?? 2) * 100;
+  return 0.5 * sigmaBps * Math.sqrt(orderValueInr / avgTradedValueInr);
+}
+// Total cost of one side as a fraction of order value (explicit + implicit).
+function executionCostFraction(
+  side: "BUY" | "SELL", orderValueInr: number,
+  avgTradedValueInr: number | null, dailyVolPct: number | null,
+): number {
+  if (orderValueInr <= 0) return 0;
+  const explicit = explicitCostInr(side, orderValueInr) / orderValueInr;
+  const implicit = (halfSpreadBps(avgTradedValueInr) + impactBps(orderValueInr, avgTradedValueInr, dailyVolPct)) / 10000;
+  return explicit + implicit;
+}
+// Liquidity/vol context from bars up to index idx (causal: no future bars).
+function liquidityAt(bars: Bar[], idx: number): { advInr: number | null; dailyVolPct: number | null } {
+  const recent = bars.slice(Math.max(0, idx - 19), idx + 1).filter((b) => b.volume != null);
+  const advInr = recent.length
+    ? recent.reduce((s, b) => s + (b.volume ?? 0) * b.close, 0) / recent.length : null;
+  const closes = bars.slice(0, idx + 1).map((b) => b.close);
+  const rets = logReturns(closes, closes.length - 1, 60);
+  return { advInr, dailyVolPct: rets.length >= 10 ? stdev(rets) * 100 : null };
+}
+// Circuit-lock proxy: high = low = close with a large move vs previous close
+// means the price band locked and the other side of the book was empty —
+// a real order would likely not fill. Bands are 2/5/10/20% (non-F&O), so a
+// ≥4.8% locked move is treated as no-fill (conservative, labelled a proxy).
+function circuitLocked(bars: Bar[], idx: number): "upper" | "lower" | null {
+  const b = bars[idx], prev = bars[idx - 1];
+  if (!b || !prev || b.high == null || b.low == null) return null;
+  if (b.high !== b.low || b.high !== b.close) return null;
+  const movePct = ((b.close - prev.close) / prev.close) * 100;
+  if (movePct >= 4.8) return "upper";
+  if (movePct <= -4.8) return "lower";
+  return null;
+}
 
 type Bar = { date: string; open: number | null; high: number | null; low: number | null; close: number; volume: number | null };
 type Strategy = "combo" | "trend" | "rsi" | "momentum" | "multifactor";
@@ -287,7 +353,14 @@ async function paperFill(ctx: Ctx, symbol: string, side: "BUY" | "SELL", qty: nu
   const db = ctx.db<typeof schema>();
   const s = await ensureSettings(ctx);
   const gross = qty * price;
-  const charges = round2((gross * CHARGE_PCT) / 100);
+  // Itemised explicit charges + implicit spread/impact from the stock's own
+  // liquidity (see cost engine above). Falls back to the widest spread tier
+  // when no bars are cached.
+  const quoteRow = (await db.select().from(schema.quoteCache).where(eq(schema.quoteCache.symbol, symbol)))[0];
+  let fillBars: Bar[] = [];
+  try { fillBars = quoteRow ? (JSON.parse(quoteRow.historyJson) as Bar[]) : []; } catch { fillBars = []; }
+  const liq = fillBars.length ? liquidityAt(fillBars, fillBars.length - 1) : { advInr: null, dailyVolPct: null };
+  const charges = round2(gross * executionCostFraction(side, gross, liq.advInr, liq.dailyVolPct));
   const holds = await db.select().from(schema.holdings).where(eq(schema.holdings.symbol, symbol));
   const hold = holds[0];
   if (side === "BUY") {
@@ -428,23 +501,33 @@ function backtestBars(bars: Bar[], strategy: Strategy, capital: number, allocPct
   const bhQty = closes[fromIdx] ? (capital * allocPct / 100) / closes[fromIdx] : 0;
   const bhCash = capital - bhQty * (closes[fromIdx] ?? 0);
   let peak = capital, maxDD = 0;
-  const costMult = 1 - (CHARGE_PCT + SLIPPAGE_PCT) / 100;
+  // Per-trade costs from the itemised engine (explicit stack + spread/impact
+  // from this stock's liquidity at that date); circuit-locked days don't fill.
+  const costFrac = (side: "BUY" | "SELL", value: number, idx: number) => {
+    const liq = liquidityAt(bars, idx);
+    return executionCostFraction(side, value, liq.advInr, liq.dailyVolPct);
+  };
   for (let i = fromIdx; i < bars.length; i++) {
     const bar = bars[i]; if (!bar) continue;
     const price = bar.close;
     if (qty > 0) {
       const pnlPct = ((price - entryPrice) / entryPrice) * 100;
       const sig = strategySignal(strategy, closes, i);
-      if (pnlPct <= -stopPct || pnlPct >= takePct || sig === "sell") {
-        const proceeds = qty * price * costMult;
+      if ((pnlPct <= -stopPct || pnlPct >= takePct || sig === "sell") && circuitLocked(bars, i) !== "lower") {
+        const sellFrac = costFrac("SELL", qty * price, i);
+        const proceeds = qty * price * (1 - sellFrac);
         cash += proceeds;
-        trades.push({ entryDate, exitDate: bar.date, entry: round2(entryPrice), exit: round2(price), retPct: round2(((price * costMult) / (entryPrice / costMult) - 1) * 100) });
+        trades.push({ entryDate, exitDate: bar.date, entry: round2(entryPrice), exit: round2(price), retPct: round2(((price * (1 - sellFrac)) / entryPrice - 1) * 100) });
         qty = 0;
       }
-    } else if (strategySignal(strategy, closes, i) === "buy") {
+    } else if (strategySignal(strategy, closes, i) === "buy" && circuitLocked(bars, i) !== "upper") {
       const budget = Math.min((cash * allocPct) / 100, cash * 0.98);
       const q = Math.floor(budget / price);
-      if (q >= 1) { qty = q; entryPrice = price / costMult; entryDate = bar.date; cash -= q * price / costMult; }
+      if (q >= 1) {
+        const buyFrac = costFrac("BUY", q * price, i);
+        qty = q; entryPrice = price * (1 + buyFrac); entryDate = bar.date;
+        cash -= q * price * (1 + buyFrac);
+      }
     }
     const eq = cash + qty * price;
     peak = Math.max(peak, eq); maxDD = Math.max(maxDD, peak > 0 ? ((peak - eq) / peak) * 100 : 0);
@@ -497,7 +580,10 @@ const HYPOTHESES: Hypo[] = [
 function testHypothesis(hypo: Hypo, allBars: { symbol: string; bars: Bar[] }[]) {
   type T = { retPct: number; oos: boolean };
   const results: T[] = [];
-  const costRoundTrip = ((CHARGE_PCT + SLIPPAGE_PCT) * 2) / 100;
+  // Round-trip cost from the itemised engine for a representative ₹20,000
+  // position in a ₹10cr/day stock (explicit stack + spread/impact both sides).
+  const costRoundTrip =
+    executionCostFraction("BUY", 20000, 10e7, 2) + executionCostFraction("SELL", 20000, 10e7, 2);
   for (const { bars } of allBars) {
     const closes = bars.map((b) => b.close);
     const split = Math.floor(bars.length * 0.6);
@@ -543,7 +629,15 @@ type SimTrade = {
 };
 
 function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy, capital: number, s: SettingsRow, windowLabel = "test", costMultiplier = 1) {
-  const costPct = ((CHARGE_PCT + SLIPPAGE_PCT) * costMultiplier) / 100;
+  // Per-trade costs from the itemised engine (explicit stack + spread/impact
+  // from each stock's liquidity that day); costMultiplier=2 is the cost stress.
+  const costFracAt = (q: QuoteRow, date: string, side: "BUY" | "SELL", value: number): number => {
+    const idx = idxOf.get(q.symbol)?.get(date);
+    const liq = idx != null ? liquidityAt(q.bars, idx) : { advInr: null, dailyVolPct: null };
+    return executionCostFraction(side, value, liq.advInr, liq.dailyVolPct) * costMultiplier;
+  };
+  let noFills = 0;      // circuit-locked orders that could not fill
+  let turnoverValue = 0; // one-way traded value, for turnover/cost-drag stats
   const allocPct = Math.min(s.positionSizePct, s.maxPositionPct);
   const idxOf = new Map(quotes.map((q) => [q.symbol, new Map(q.bars.map((b, i) => [b.date, i]))]));
   const closesOf = new Map(quotes.map((q) => [q.symbol, q.bars.map((b) => b.close)]));
@@ -572,9 +666,9 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
   const sell = (q: QuoteRow, date: string, price: number, reason: string) => {
     const pos = positions.get(q.symbol);
     if (!pos) return;
-    const charges = pos.qty * price * costPct;
+    const charges = pos.qty * price * costFracAt(q, date, "SELL", pos.qty * price);
     const proceeds = pos.qty * price - charges;
-    cash += proceeds; totalCharges += charges;
+    cash += proceeds; totalCharges += charges; turnoverValue += pos.qty * price;
     trades.push({
       date, side: "SELL", symbol: q.symbol, label: q.label, sector: q.sector,
       qty: pos.qty, price: round2(price), charges: round2(charges),
@@ -612,7 +706,9 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
         if (!f || f.rank > 75) reason = `multifactor rank decayed to #${f?.rank ?? "—"} at rebalance (exit buffer >75)`;
       }
       else if (strategySignal(strategy, closesOf.get(sym) ?? [], idx) === "sell") reason = `${strategy} strategy exit signal`;
-      if (reason) { sell(q, date, price, reason); notes.push(`Sold ${q.label}`); }
+      if (reason && circuitLocked(q.bars, idx) === "lower") {
+        noFills++; notes.push(`${q.label} lower-circuit locked — exit delayed, stop did not fill`);
+      } else if (reason) { sell(q, date, price, reason); notes.push(`Sold ${q.label}`); }
     }
 
     if (!buysBlocked && !(strategy === "multifactor" && d % 20 !== 0)) {
@@ -631,6 +727,7 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
           if (idx == null || idx < 50) return [];
           const price = q.bars[idx]?.close ?? null;
           if (price == null || price < 20 || avgTradedCrAt(q, idx) < 2) return [];
+          if (circuitLocked(q.bars, idx) === "upper") { noFills++; return []; }
           if (factorRank) {
             const f = factorRank.get(q.symbol);
             // NSE-style buffer: only top-30 composite ranks may enter.
@@ -649,11 +746,12 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
         if ((sectorCount.get(c.q.sector) ?? 0) >= 2) continue;
         const budget = Math.min((equityNow * allocPct) / 100, cash * 0.98);
         let qty = Math.floor(budget / c.price);
-        while (qty >= 1 && qty * c.price * (1 + costPct) > cash) qty--;
+        const buyFrac = costFracAt(c.q, date, "BUY", Math.max(qty, 1) * c.price);
+        while (qty >= 1 && qty * c.price * (1 + buyFrac) > cash) qty--;
         if (qty < 1) continue;
-        const charges = qty * c.price * costPct;
-        cash -= qty * c.price + charges; totalCharges += charges;
-        positions.set(c.q.symbol, { qty, avgCost: c.price * (1 + costPct) });
+        const charges = qty * c.price * buyFrac;
+        cash -= qty * c.price + charges; totalCharges += charges; turnoverValue += qty * c.price;
+        positions.set(c.q.symbol, { qty, avgCost: c.price * (1 + buyFrac) });
         trades.push({
           date, side: "BUY", symbol: c.q.symbol, label: c.q.label, sector: c.q.sector,
           qty, price: round2(c.price), charges: round2(charges), pnl: null,
@@ -713,7 +811,9 @@ function simulateWindow(quotes: QuoteRow[], dates: string[], strategy: Strategy,
     finalEquity: round2(finalEquity), markedEquity: round2(markedEquity),
     pnl: round2(finalEquity - capital),
     pnlPct: capital ? round2(((finalEquity / capital) - 1) * 100) : 0,
-    totalCharges: round2(totalCharges), trades, daily, openAtEnd,
+    totalCharges: round2(totalCharges), trades, daily, openAtEnd, noFills,
+    turnoverPct: capital ? round2((turnoverValue / capital) * 100) : 0,
+    costDragBps: capital ? round2((totalCharges / capital) * 10000) : 0,
     closedTrades: closed.length,
     wins: closed.filter((t) => (t.pnl ?? 0) > 0).length,
     maxDrawdownPct: round2(maxDrawdownPct),
@@ -877,6 +977,149 @@ function deflatedSharpe(dailyReturns: number[], trials: number): { sharpeAnn: nu
   const denom = Math.sqrt(Math.max(1e-9, 1 - skew * srDaily + ((kurt - 1) / 4) * srDaily * srDaily));
   const dsr = normCdf(((srDaily - srStar) * Math.sqrt(n - 1)) / denom);
   return { sharpeAnn: round2(srDaily * Math.sqrt(252)), dsr: round2(Math.max(0, Math.min(1, dsr))) };
+}
+
+
+// ---------- Portfolio sizing horse-race (Phase 2 of the roadmap) ----------
+// Same multifactor selection, same rebalance dates, same cost engine — only
+// the weighting differs, so the comparison isolates sizing. Methods follow
+// the research report: 1/N is the benchmark to beat (DeMiguel et al. 2009:
+// none of 14 optimizers consistently beat 1/N out-of-sample), inverse-vol,
+// equal risk contribution (ERC), hierarchical risk parity (HRP, no matrix
+// inversion), minimum-variance on a shrunk covariance, and inverse-vol with
+// a volatility-target overlay (cash remainder, no leverage). Sample means
+// are never fed to an optimizer. Weights capped at 15% per name.
+function capWeights(w: number[], cap = 0.15): number[] {
+  const out = [...w];
+  for (let iter = 0; iter < 50; iter++) {
+    const excess = out.reduce((s, x) => s + Math.max(0, x - cap), 0);
+    if (excess < 1e-9) break;
+    const room = out.reduce((s, x) => s + Math.max(0, cap - Math.min(x, cap)), 0);
+    for (let i = 0; i < out.length; i++) {
+      const x = out[i] ?? 0;
+      out[i] = x > cap ? cap : x + (room > 0 ? (excess * Math.max(0, cap - x)) / room : 0);
+    }
+  }
+  const total = out.reduce((s, x) => s + x, 0);
+  return total > 0 ? out.map((x) => x / total) : out;
+}
+function shrunkCovariance(rets: number[][]): number[][] {
+  // rets[asset][day]; Ledoit-Wolf spirit: shrink sample covariance toward its
+  // diagonal (δ=0.3, pre-committed, not tuned) so inversion-free methods and
+  // min-variance are not hostage to noisy off-diagonals.
+  const n = rets.length, t = rets[0]?.length ?? 0;
+  const means = rets.map((r) => (t ? r.reduce((s, x) => s + x, 0) / t : 0));
+  const cov: number[][] = Array.from({ length: n }, () => Array.from({ length: n }, () => 0));
+  for (let i = 0; i < n; i++) for (let j = i; j < n; j++) {
+    let s = 0;
+    for (let d = 0; d < t; d++) s += ((rets[i]?.[d] ?? 0) - (means[i] ?? 0)) * ((rets[j]?.[d] ?? 0) - (means[j] ?? 0));
+    const v = t > 1 ? (s / (t - 1)) * (i === j ? 1 : 0.7) : 0;
+    const rowI = cov[i], rowJ = cov[j];
+    if (rowI) rowI[j] = v;
+    if (rowJ) rowJ[i] = v;
+  }
+  return cov;
+}
+const portVar = (w: number[], cov: number[][]): number =>
+  w.reduce((s, wi, i) => s + wi * w.reduce((s2, wj, j) => s2 + wj * (cov[i]?.[j] ?? 0), 0), 0);
+function ercWeights(cov: number[][]): number[] {
+  const n = cov.length;
+  let w = Array.from({ length: n }, () => 1 / n);
+  for (let iter = 0; iter < 300; iter++) {
+    const mrc = w.map((_, i) => w.reduce((s, wj, j) => s + wj * (cov[i]?.[j] ?? 0), 0));
+    const rc = w.map((wi, i) => wi * (mrc[i] ?? 0));
+    const target = rc.reduce((s, x) => s + x, 0) / n;
+    w = w.map((wi, i) => Math.max(1e-6, wi * Math.sqrt(target / Math.max(rc[i] ?? 1e-12, 1e-12))));
+    const total = w.reduce((s, x) => s + x, 0);
+    w = w.map((x) => x / total);
+  }
+  return capWeights(w);
+}
+function minVarWeights(cov: number[][]): number[] {
+  const n = cov.length;
+  let w = Array.from({ length: n }, () => 1 / n);
+  const maxDiag = Math.max(...cov.map((row, i) => row[i] ?? 0), 1e-9);
+  const lr = 0.5 / maxDiag;
+  for (let iter = 0; iter < 500; iter++) {
+    const grad = w.map((_, i) => 2 * w.reduce((s, wj, j) => s + wj * (cov[i]?.[j] ?? 0), 0));
+    const meanGrad = grad.reduce((s, x) => s + x, 0) / n;
+    w = w.map((wi, i) => Math.max(0, wi - lr * ((grad[i] ?? 0) - meanGrad) * 0.01));
+    const total = w.reduce((s, x) => s + x, 0);
+    if (total <= 0) { w = Array.from({ length: n }, () => 1 / n); break; }
+    w = w.map((x) => x / total);
+  }
+  return capWeights(w);
+}
+function hrpWeights(cov: number[][]): number[] {
+  const n = cov.length;
+  const corr = (i: number, j: number) => {
+    const d = Math.sqrt(Math.max(cov[i]?.[i] ?? 0, 1e-12) * Math.max(cov[j]?.[j] ?? 0, 1e-12));
+    return Math.max(-1, Math.min(1, (cov[i]?.[j] ?? 0) / d));
+  };
+  const dist = (i: number, j: number) => Math.sqrt(Math.max(0, (1 - corr(i, j)) / 2));
+  // Single-linkage agglomerative clustering -> quasi-diagonal leaf order.
+  type Cluster = { members: number[]; left?: Cluster; right?: Cluster };
+  let clusters: Cluster[] = Array.from({ length: n }, (_, i) => ({ members: [i] }));
+  const clusterDist = (a: Cluster, b: Cluster) =>
+    Math.min(...a.members.flatMap((i) => b.members.map((j) => dist(i, j))));
+  while (clusters.length > 1) {
+    let bi = 0, bj = 1, best = Infinity;
+    for (let i = 0; i < clusters.length; i++) for (let j = i + 1; j < clusters.length; j++) {
+      const d = clusterDist(clusters[i] as Cluster, clusters[j] as Cluster);
+      if (d < best) { best = d; bi = i; bj = j; }
+    }
+    const a = clusters[bi] as Cluster, b = clusters[bj] as Cluster;
+    clusters = clusters.filter((_, i) => i !== bi && i !== bj);
+    clusters.push({ members: [...a.members, ...b.members], left: a, right: b });
+  }
+  const root = clusters[0];
+  const w = Array.from({ length: n }, () => 0);
+  const clusterVar = (members: number[]): number => {
+    const inv = members.map((i) => 1 / Math.max(cov[i]?.[i] ?? 1e-12, 1e-12));
+    const total = inv.reduce((s, x) => s + x, 0);
+    const cw = members.map((_, k) => (inv[k] ?? 0) / total);
+    return members.reduce((s, i, a) => s + (cw[a] ?? 0) * members.reduce((s2, j, b) => s2 + (cw[b] ?? 0) * (cov[i]?.[j] ?? 0), 0), 0);
+  };
+  const bisect = (c: Cluster, weight: number) => {
+    if (!c.left || !c.right) { const i = c.members[0] ?? 0; w[i] = (w[i] ?? 0) + weight; return; }
+    const vL = clusterVar(c.left.members), vR = clusterVar(c.right.members);
+    const alphaL = vR / Math.max(vL + vR, 1e-18);
+    bisect(c.left, weight * alphaL);
+    bisect(c.right, weight * (1 - alphaL));
+  };
+  if (root) bisect(root, 1);
+  return capWeights(w);
+}
+type SizingMethodId = "equal" | "invVol" | "erc" | "hrp" | "minVar" | "volTarget";
+const SIZING_METHODS: { id: SizingMethodId; name: string; note: string }[] = [
+  { id: "equal", name: "1/N equal weight", note: "The benchmark. DeMiguel et al. (2009): none of 14 optimizers consistently beat it out-of-sample." },
+  { id: "invVol", name: "Inverse volatility", note: "Calmer stocks get more weight; ignores correlation." },
+  { id: "erc", name: "Equal risk contribution", note: "Each name contributes equal portfolio risk (risk parity, unlevered)." },
+  { id: "hrp", name: "Hierarchical risk parity", note: "Clusters correlated names, splits risk between clusters; no matrix inversion." },
+  { id: "minVar", name: "Minimum variance (shrunk Σ)", note: "Lowest predicted variance; tends to concentrate in defensives — capped at 15%/name." },
+  { id: "volTarget", name: "Inverse-vol + vol target 12%", note: "Scales exposure down (cash remainder, no leverage) when predicted vol exceeds 12%/yr — the regime benchmark any HMM must beat." },
+];
+function sizingWeights(method: SizingMethodId, rets: number[][]): { weights: number[]; cashWeight: number; predVolAnnPct: number } {
+  const n = rets.length;
+  const cov = shrunkCovariance(rets);
+  const vols = rets.map((r) => stdev(r));
+  let w: number[];
+  if (method === "equal") w = Array.from({ length: n }, () => 1 / n);
+  else if (method === "invVol" || method === "volTarget") {
+    const inv = vols.map((v) => 1 / Math.max(v, 1e-6));
+    const total = inv.reduce((s, x) => s + x, 0);
+    w = capWeights(inv.map((x) => x / total));
+  } else if (method === "erc") w = ercWeights(cov);
+  else if (method === "hrp") w = hrpWeights(cov);
+  else w = minVarWeights(cov);
+  const predVolAnnPct = Math.sqrt(Math.max(portVar(w, cov), 0)) * Math.sqrt(252) * 100;
+  let cashWeight = 0;
+  if (method === "volTarget" && predVolAnnPct > 12) {
+    const scale = 12 / predVolAnnPct;
+    cashWeight = 1 - scale;
+    w = w.map((x) => x * scale);
+  }
+  return { weights: w, cashWeight: round2(cashWeight * 100) / 100, predVolAnnPct: round2(predVolAnnPct) };
 }
 
 // ---------- Schemas ----------
@@ -1279,7 +1522,7 @@ export const Actions = {
       const bt = backtestBars(q.bars, args.strategy, args.capital, Math.min(90, Math.min(s.positionSizePct, s.maxPositionPct) * 4), s.stopLossPct, s.takeProfitPct);
       await recordTrial(ctx, "backtest", `${args.strategy} on ${args.symbol}, capital ₹${args.capital}`, bt.returnPct);
       return {
-        ok: true, message: `Backtest on ${q.label}: ${bt.from} to ${bt.to}, charges ${CHARGE_PCT}% + slippage ${SLIPPAGE_PCT}% per side included. Past performance does not guarantee future returns.`,
+        ok: true, message: `Backtest on ${q.label}: ${bt.from} to ${bt.to}, itemised delivery charges (STT, stamp, exchange, SEBI, GST, DP) plus spread/impact slippage included; circuit-locked days assumed no-fill. Past performance does not guarantee future returns.`,
         symbol: args.symbol, strategy: args.strategy, from: bt.from, to: bt.to,
         finalEquity: bt.finalEquity, returnPct: bt.returnPct, buyHoldPct: bt.buyHoldPct,
         winRate: bt.winRate, maxDrawdownPct: bt.maxDrawdownPct, openPosition: bt.openPosition,
@@ -1299,6 +1542,7 @@ export const Actions = {
       startDate: z.string(), endDate: z.string(), windowDates: z.array(z.string()),
       finalEquity: z.number(), markedEquity: z.number(), pnl: z.number(), pnlPct: z.number(),
       totalCharges: z.number(), closedTrades: z.number(), wins: z.number(),
+      turnoverPct: z.number(), costDragBps: z.number(), noFills: z.number(),
       tradingDays: z.number(), maxDrawdownPct: z.number(),
       bestDay: z.object({ date: z.string(), pnl: z.number() }),
       worstDay: z.object({ date: z.string(), pnl: z.number() }),
@@ -1325,7 +1569,7 @@ export const Actions = {
       const strategy = (STRATEGY_IDS.includes(s.strategy as Strategy) ? s.strategy : "combo") as Strategy;
       const empty = {
         ok: false, strategy, capital, startDate: "", endDate: "", windowDates: [] as string[],
-        finalEquity: 0, markedEquity: 0, pnl: 0, pnlPct: 0, totalCharges: 0, closedTrades: 0, wins: 0,
+        finalEquity: 0, markedEquity: 0, pnl: 0, pnlPct: 0, totalCharges: 0, closedTrades: 0, wins: 0, turnoverPct: 0, costDragBps: 0, noFills: 0,
         tradingDays: days, maxDrawdownPct: 0,
         bestDay: { date: "", pnl: 0 }, worstDay: { date: "", pnl: 0 },
         universeAvgPct: 0, universeMedianPct: 0, universeUpPct: 0, stocksScanned: 0,
@@ -1380,10 +1624,11 @@ export const Actions = {
 
       return {
         ok: true,
-        message: `Walk-forward replay over the last ${periodLabel} (${dates[1]} → ${endDate}), starting in cash at the ${startDate} close — as if the platform had been built then and run every day after close. Each decision used only data available at that close — no hindsight. Charges ${CHARGE_PCT}% + slippage ${SLIPPAGE_PCT}% per side; positions liquidated at the final close so the result is booked. Honest limits: fills assumed at the close price, and the scan list is today's liquid universe (a stock that crashed out of it during the month would be missing — mild survivorship bias). Paper simulation only; your portfolio was not touched.`,
+        message: `Walk-forward replay over the last ${periodLabel} (${dates[1]} → ${endDate}), starting in cash at the ${startDate} close — as if the platform had been built then and run every day after close. Each decision used only data available at that close — no hindsight. Costs from the itemised delivery engine (STT/stamp/exchange/SEBI/GST/DP + spread/impact by each stock's liquidity; turnover ${sim.turnoverPct}% of capital, cost drag ${sim.costDragBps}bp${sim.noFills ? `, ${sim.noFills} circuit-locked no-fill(s)` : ""}); positions liquidated at the final close so the result is booked. Honest limits: fills assumed at the close price, and the scan list is today's liquid universe (a stock that crashed out of it during the month would be missing — mild survivorship bias). Paper simulation only; your portfolio was not touched.`,
         strategy, capital, startDate, endDate, windowDates: dates.slice(1),
         finalEquity: sim.finalEquity, markedEquity: sim.markedEquity,
         pnl: sim.pnl, pnlPct: sim.pnlPct, totalCharges: sim.totalCharges,
+        turnoverPct: sim.turnoverPct, costDragBps: sim.costDragBps, noFills: sim.noFills,
         closedTrades: sim.closedTrades, wins: sim.wins,
         tradingDays: days, maxDrawdownPct: sim.maxDrawdownPct,
         bestDay: sim.bestDay, worstDay: sim.worstDay,
@@ -1420,7 +1665,7 @@ export const Actions = {
         message: "Each hypothesis was fitted on the first 60% of history and judged on the last 40% it never saw (out-of-sample). An idea that only works in-sample is usually curve-fitting, not an edge.",
         stocksTested: usable.length,
         barsPerStock: Math.round(usable.reduce((s, u) => s + u.bars.length, 0) / usable.length),
-        costNote: `Every trade charged ${CHARGE_PCT}% costs + ${SLIPPAGE_PCT}% slippage per side (${((CHARGE_PCT + SLIPPAGE_PCT) * 2).toFixed(2)}% round trip). No profit is guaranteed; most retail algo strategies lose to buy-and-hold after costs.`,
+        costNote: `Every trade charged the itemised delivery stack (STT, stamp, exchange, SEBI, GST, DP) plus spread/impact — about 0.32% round trip for a ₹20,000 position in a liquid stock, more for small/illiquid ones. No profit is guaranteed; most retail algo strategies lose to buy-and-hold after costs.`,
         results,
       };
     },
@@ -1630,7 +1875,7 @@ export const Actions = {
         { name: "Market −30%", pnl: round2(-0.30 * beta * equity), note: "Tail scenario. Recovery from −30% needs +43% just to break even." },
         { name: biggest ? `Biggest holding (${labelOf.get(biggest.symbol) ?? biggest.symbol}) −30%` : "Single-name −30%", pnl: round2(-0.30 * biggestValue), note: "One bad result/fraud headline in your largest position." },
         { name: sectorExposure[0] ? `Largest sector (${sectorExposure[0].sector}) −15%` : "Sector shock −15%", pnl: round2(-0.15 * (sectorExposure[0]?.value ?? 0)), note: "Sector-wide shock (policy, rates, commodity)." },
-        { name: "Liquidity freeze (exit costs ×5)", pnl: round2(-(holdingsValue * CHARGE_PCT * 5) / 100), note: "Spreads widen, lower-circuit locks block exits; cost of getting out, not price fall." },
+        { name: "Liquidity freeze (exit costs ×5)", pnl: round2(-holdingsValue * 0.0011 * 5), note: "Spreads widen, lower-circuit locks block exits; cost of getting out, not price fall." },
       ];
       const trialRows = await db.select().from(schema.trialLedger).orderBy(desc(schema.trialLedger.id)).limit(12);
       const allTrials = await db.select().from(schema.trialLedger);
@@ -1720,6 +1965,178 @@ export const Actions = {
         ok: true,
         message: `Four consecutive 22-day folds, each starting in cash with decisions only on data available that close (no lookahead), charges + slippage included, liquidated at each fold end. Survivorship caveat: scan list is today's liquid universe. Deflated Sharpe (approx.) corrects for all ${trialCount} trials in the ledger — every backtest you run makes the bar higher, which is the point.`,
         strategy, capital, folds, stitchedPnlPct, sharpeAnn, deflatedSharpe: dsr, trialCount, costStressPnlPct, verdict,
+      };
+    },
+  }),
+  runSizingRace: defineAction({
+    description: "Portfolio sizing horse-race: identical multifactor top-20 selection and 20-trading-day rebalances over the last ~5 months, weighted six ways (1/N, inverse-vol, ERC, HRP, min-variance on shrunk covariance, inverse-vol with 12% vol target), all charged the itemised delivery cost engine. Reports net return, volatility, max drawdown, turnover, cost drag and today's weights per method. Read-only; paper portfolio untouched.",
+    request: z.object({ capital: z.number().min(10000).max(10000000).optional() }),
+    response: z.object({
+      ok: z.boolean(), message: z.string(), capital: z.number(),
+      from: z.string(), to: z.string(), rebalances: z.number(), namesPerBook: z.number(),
+      universeEwPct: z.number(),
+      methods: z.array(z.object({
+        id: z.string(), name: z.string(), note: z.string(),
+        netReturnPct: z.number(), volAnnPct: z.number(), maxDrawdownPct: z.number(),
+        turnoverPct: z.number(), costDragBps: z.number(), avgMaxWeightPct: z.number(),
+        todayCashPct: z.number(), todayPredVolPct: z.number(),
+        todayTop: z.array(z.object({ label: z.string(), weightPct: z.number() })),
+      })),
+      verdict: z.string(),
+    }),
+    async handler(ctx, args) {
+      const capital = args.capital ?? 100000;
+      const empty = { ok: false, capital, from: "", to: "", rebalances: 0, namesPerBook: 0, universeEwPct: 0, methods: [], verdict: "" };
+      let quotes = await loadQuotes(ctx);
+      if (quotes.filter((q) => q.bars.length >= 200).length < 30) {
+        try { await refreshQuotes(ctx); quotes = await loadQuotes(ctx); } catch { /* cache */ }
+      }
+      const usable = quotes.filter((q) => q.bars.length >= 200);
+      if (usable.length < 30) return { ...empty, message: "Not enough cached history for the sizing race — refresh market data first." };
+      const dateCounts = new Map<string, number>();
+      for (const q of usable) for (const b of q.bars) dateCounts.set(b.date, (dateCounts.get(b.date) ?? 0) + 1);
+      const calendar = [...dateCounts.entries()].filter(([, n]) => n >= usable.length * 0.8).map(([d]) => d).sort();
+      const HOLD = 20, PERIODS = 5, NAMES = 20, LOOKBACK = 120;
+      if (calendar.length < HOLD * PERIODS + 1) return { ...empty, message: "Price history too short for five 20-day sizing periods." };
+      const rebalanceDates = Array.from({ length: PERIODS }, (_, k) => calendar[calendar.length - 1 - HOLD * (PERIODS - k)] ?? "");
+      const endDate = calendar[calendar.length - 1] ?? "";
+      const closeMap = new Map(usable.map((q) => [q.symbol, new Map(q.bars.map((b) => [b.date, b.close]))]));
+      const idxMap = new Map(usable.map((q) => [q.symbol, new Map(q.bars.map((b, i) => [b.date, i]))]));
+      const closeOn = (sym: string, date: string): number | null => {
+        const m = closeMap.get(sym);
+        if (!m) return null;
+        let last: number | null = null;
+        for (const [d, c] of m) { if (d <= date) last = c; else break; }
+        return last;
+      };
+      // Selection at a date: multifactor top ranks, liquid, max 3 per sector.
+      const selectAt = (date: string) => {
+        const ranked = factorTable(usable, date);
+        const picked: typeof ranked = [];
+        const sectorCount = new Map<string, number>();
+        for (const f of ranked) {
+          if (picked.length >= NAMES) break;
+          if (f.price == null || f.price < 20) continue;
+          const q = usable.find((x) => x.symbol === f.symbol);
+          const idx = idxMap.get(f.symbol)?.get(date);
+          if (!q || idx == null) continue;
+          const liq = liquidityAt(q.bars, idx);
+          if ((liq.advInr ?? 0) < 2e7) continue;
+          if ((sectorCount.get(f.sector) ?? 0) >= 3) continue;
+          picked.push(f);
+          sectorCount.set(f.sector, (sectorCount.get(f.sector) ?? 0) + 1);
+        }
+        return picked;
+      };
+      const trailingRets = (symbols: string[], date: string): number[][] => {
+        const endIdx = calendar.indexOf(date);
+        const days = calendar.slice(Math.max(0, endIdx - LOOKBACK), endIdx + 1);
+        return symbols.map((sym) => {
+          const out: number[] = [];
+          for (let i = 1; i < days.length; i++) {
+            const a = closeOn(sym, days[i - 1] ?? ""), b = closeOn(sym, days[i] ?? "");
+            out.push(a && b ? Math.log(b / a) : 0);
+          }
+          return out;
+        });
+      };
+
+      type Book = { cash: number; holdings: Map<string, number>; equityPath: number[]; turnoverValue: number; costs: number; maxWeights: number[] };
+      const books = new Map<SizingMethodId, Book>(
+        SIZING_METHODS.map((m) => [m.id, { cash: capital, holdings: new Map(), equityPath: [capital], turnoverValue: 0, costs: 0, maxWeights: [] }]),
+      );
+      const allDays = calendar.slice(calendar.indexOf(rebalanceDates[0] ?? ""), calendar.indexOf(endDate) + 1);
+      for (const date of allDays) {
+        // Mark to this close first; rebalances then trade AT this close, so
+        // newly bought names never earn a move from before they were bought.
+        const dayIdx = calendar.indexOf(date);
+        const prevDate = calendar[dayIdx - 1] ?? date;
+        if (date !== rebalanceDates[0]) {
+          for (const book of books.values()) {
+            for (const [sym, value] of book.holdings) {
+              const a = closeOn(sym, prevDate), b = closeOn(sym, date);
+              if (a && b) book.holdings.set(sym, value * (b / a));
+            }
+          }
+        }
+        const isRebalance = rebalanceDates.includes(date);
+        if (isRebalance) {
+          const picked = selectAt(date);
+          const symbols = picked.map((f) => f.symbol);
+          const rets = trailingRets(symbols, date);
+          for (const m of SIZING_METHODS) {
+            const book = books.get(m.id);
+            if (!book) continue;
+            const equity = book.cash + [...book.holdings.values()].reduce((s, x) => s + x, 0);
+            const { weights } = sizingWeights(m.id, rets);
+            book.maxWeights.push(Math.max(...weights, 0) * 100);
+            const target = new Map(symbols.map((sym, i) => [sym, equity * (weights[i] ?? 0)]));
+            const allSyms = new Set([...book.holdings.keys(), ...target.keys()]);
+            let cashDelta = 0;
+            for (const sym of allSyms) {
+              const cur = book.holdings.get(sym) ?? 0;
+              const tgt = target.get(sym) ?? 0;
+              const diff = tgt - cur;
+              // No-trade band: adjustments under ₹500 or 0.5% of equity are
+              // skipped — flat DP charge makes tiny sells pure cost.
+              if (Math.abs(diff) < Math.max(500, equity * 0.005) && tgt > 0) continue;
+              if (Math.abs(diff) < 1) continue;
+              const q = usable.find((x) => x.symbol === sym);
+              const idx = idxMap.get(sym)?.get(date);
+              const liq = q && idx != null ? liquidityAt(q.bars, idx) : { advInr: null, dailyVolPct: null };
+              const cost = Math.abs(diff) * executionCostFraction(diff > 0 ? "BUY" : "SELL", Math.abs(diff), liq.advInr, liq.dailyVolPct);
+              book.costs += cost; book.turnoverValue += Math.abs(diff);
+              cashDelta -= diff + cost;
+              if (tgt > 0) book.holdings.set(sym, tgt); else book.holdings.delete(sym);
+            }
+            book.cash += cashDelta;
+          }
+        }
+        for (const book of books.values()) {
+          book.equityPath.push(book.cash + [...book.holdings.values()].reduce((s, x) => s + x, 0));
+        }
+      }
+      // Today's weights (selection as of the latest close).
+      const todayPicked = selectAt(endDate);
+      const todayRets = trailingRets(todayPicked.map((f) => f.symbol), endDate);
+      const methods = SIZING_METHODS.map((m) => {
+        const book = books.get(m.id) as Book;
+        const path = book.equityPath;
+        const finalEquity = path[path.length - 1] ?? capital;
+        const dailyRets = path.slice(1).map((e, i) => (path[i] ? e / (path[i] as number) - 1 : 0));
+        let peak = capital, maxDD = 0;
+        for (const e of path) { peak = Math.max(peak, e); if (peak > 0) maxDD = Math.max(maxDD, ((peak - e) / peak) * 100); }
+        const today = sizingWeights(m.id, todayRets);
+        return {
+          id: m.id, name: m.name, note: m.note,
+          netReturnPct: round2(((finalEquity / capital) - 1) * 100),
+          volAnnPct: round2(stdev(dailyRets) * Math.sqrt(252) * 100),
+          maxDrawdownPct: round2(maxDD),
+          turnoverPct: round2((book.turnoverValue / capital) * 100),
+          costDragBps: round2((book.costs / capital) * 10000),
+          avgMaxWeightPct: round2(book.maxWeights.reduce((s, x) => s + x, 0) / Math.max(book.maxWeights.length, 1)),
+          todayCashPct: round2(today.cashWeight * 100),
+          todayPredVolPct: today.predVolAnnPct,
+          todayTop: todayPicked
+            .map((f, i) => ({ label: f.label, weightPct: round2((today.weights[i] ?? 0) * 100) }))
+            .sort((a, b) => b.weightPct - a.weightPct).slice(0, 5),
+        };
+      });
+      const uni = universeSeries(usable);
+      const uniFrom = uni.find((x) => x.date >= (rebalanceDates[0] ?? ""))?.level;
+      const uniTo = uni[uni.length - 1]?.level;
+      const universeEwPct = uniFrom && uniTo ? round2(((uniTo / uniFrom) - 1) * 100) : 0;
+      const best = [...methods].sort((a, b) => b.netReturnPct - a.netReturnPct)[0];
+      const equal = methods.find((m) => m.id === "equal");
+      await recordTrial(ctx, "sizing-race", `6 methods, top-${NAMES} multifactor, ${PERIODS}x${HOLD}d, capital ₹${capital}`, best?.netReturnPct ?? null);
+      const verdict = best && equal
+        ? `${best.name} finished first this window (${best.netReturnPct >= 0 ? "+" : ""}${best.netReturnPct}% net, max drawdown −${best.maxDrawdownPct}%, cost drag ${best.costDragBps}bp) vs 1/N at ${equal.netReturnPct >= 0 ? "+" : ""}${equal.netReturnPct}%. One ~5-month window cannot crown a sizing method — DeMiguel et al. needed thousands of months to separate optimizers from 1/N. Judge on drawdown, turnover and weight stability across many windows, and keep 1/N unless a method wins repeatedly net of costs.${best.avgMaxWeightPct >= 14.9 ? " Warning: the winner's largest weight sat at the 15% cap — that concentration, not sizing skill, may explain the result." : ""}`
+        : "";
+      return {
+        ok: true,
+        message: `Identical multifactor top-${NAMES} selection (max 3/sector, liquidity-filtered), rebalanced every ${HOLD} trading days, ${PERIODS} periods, weights from trailing ${LOOKBACK} days only (no lookahead), every trade charged the itemised delivery engine. Equal-weight universe over the same window: ${universeEwPct >= 0 ? "+" : ""}${universeEwPct}%. Survivorship caveat: today's liquid universe. Logged as one trial in the ledger.`,
+        capital, from: rebalanceDates[0] ?? "", to: endDate, rebalances: PERIODS, namesPerBook: NAMES,
+        universeEwPct, methods, verdict,
       };
     },
   }),

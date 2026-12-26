@@ -348,6 +348,8 @@ function FiveDayTest() {
               <div><p className="text-xs text-[var(--dim)]">BEST DAY</p><p className={`font-semibold ${cls(r.bestDay.pnl)}`}>{r.bestDay.pnl >= 0 ? "+" : "−"}{inr(Math.abs(r.bestDay.pnl))} <span className="text-xs text-[var(--dim)]">{fmtPriceDate(r.bestDay.date)}</span></p></div>
               <div><p className="text-xs text-[var(--dim)]">WORST DAY</p><p className={`font-semibold ${cls(r.worstDay.pnl)}`}>{r.worstDay.pnl >= 0 ? "+" : "−"}{inr(Math.abs(r.worstDay.pnl))} <span className="text-xs text-[var(--dim)]">{fmtPriceDate(r.worstDay.date)}</span></p></div>
               <div><p className="text-xs text-[var(--dim)]">TOTAL COSTS PAID</p><p className="font-semibold">{inr(r.totalCharges)}</p></div>
+              <div><p className="text-xs text-[var(--dim)]">TURNOVER / COST DRAG</p><p className="font-semibold">{r.turnoverPct}% · {r.costDragBps}bp</p></div>
+              <div><p className="text-xs text-[var(--dim)]">CIRCUIT NO-FILLS</p><p className="font-semibold">{r.noFills}</p></div>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-[var(--dim)]">{r.message}</p>
           </>
@@ -617,7 +619,7 @@ function Signals({ d, selected, setSelected, setNotice, invalidate, onErr }: {
                 className="rounded bg-[var(--down)] px-5 py-2 font-mono font-bold text-white disabled:opacity-50">Paper Sell</button>
             </div>
           </div>
-          <p className="mt-2 text-xs text-[var(--dim)]">Fills at the {fmtPriceDate(sel.priceDate)} close shown above, with an estimated 0.12% per-side charge (brokerage + STT + exchange + GST). Real fills would differ — slippage is real.</p>
+          <p className="mt-2 text-xs text-[var(--dim)]">Fills at the {fmtPriceDate(sel.priceDate)} close shown above, with itemised delivery charges (STT, stamp, exchange, SEBI, GST, DP on sells) plus spread/impact slippage for this stock's liquidity. Real fills would differ — slippage is real.</p>
         </section>
       )}
     </div>
@@ -727,6 +729,7 @@ function Quant({ d, onErr }: { d: Dash; onErr: (e: unknown) => void }) {
   const q = useQuery({ queryKey: ["quant"], queryFn: () => api.getQuantAnalytics({}) });
   const [capital, setCapital] = useState(100000);
   const val = useMutation({ mutationFn: () => api.runValidation({ capital }), onError: onErr, onSuccess: () => q.refetch() });
+  const race = useMutation({ mutationFn: () => api.runSizingRace({ capital: 100000 }), onError: onErr, onSuccess: () => q.refetch() });
   const r = q.data;
   const v = val.data;
   // Position sizing calculator (fixed-fractional + vol target + Kelly ceiling)
@@ -750,7 +753,7 @@ function Quant({ d, onErr }: { d: Dash; onErr: (e: unknown) => void }) {
     ["Stamp duty (buyer, 0.015%)", tv * 0.00015],
     ["Exchange charge (₹307/crore/side)", (tv / 1e7) * 307 * 2],
     ["SEBI fee (₹10/crore/side)", (tv / 1e7) * 10 * 2],
-    ["DP charge on sell (~₹18/scrip)", 18],
+    ["DP charge on sell (₹15.34/scrip)", 15.34],
     ["GST 18% on (exchange+SEBI; brokerage varies)", ((tv / 1e7) * 317 * 2) * 0.18],
   ] as const;
   const totalCost = costs.reduce((s, [, x]) => s + x, 0);
@@ -907,6 +910,111 @@ function Quant({ d, onErr }: { d: Dash; onErr: (e: unknown) => void }) {
         )}
       </section>
 
+      <section aria-label="Sizing horse race" className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
+        <h3 className="font-mono font-bold">Portfolio sizing horse-race — same stocks, six weightings</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Selection is only half the job; sizing decides survival. This races 1/N, inverse-vol, equal risk contribution,
+          hierarchical risk parity, minimum-variance (shrunk covariance) and inverse-vol with a 12% volatility target on the
+          identical multifactor top-20 book, rebalanced every 20 trading days over ~5 months, every trade charged the itemised
+          delivery cost engine. Sample mean returns are never fed to an optimizer — that is the classic estimation-error trap.
+        </p>
+        <button type="button" disabled={race.isPending} onClick={() => race.mutate()}
+          className="mt-3 rounded bg-[var(--accent)] px-5 py-2 font-mono font-bold text-[var(--on-accent)] disabled:opacity-50">
+          {race.isPending ? "Racing six sizing methods…" : "▶ Run sizing race"}
+        </button>
+        {race.data && !race.data.ok && <p className="mt-2 text-sm text-[var(--down)]">{race.data.message}</p>}
+        {race.data?.ok && (
+          <>
+            <p className="mt-3 text-xs text-[var(--dim)]">{race.data.message}</p>
+            <ul className="mt-3 divide-y divide-[var(--border)]">
+              {[...race.data.methods].sort((a, b) => b.netReturnPct - a.netReturnPct).map((m) => (
+                <li key={m.id} className="py-3">
+                  <div className="flex flex-wrap items-baseline gap-x-3 font-mono text-sm">
+                    <span className="font-bold">{m.name}</span>
+                    <span className={`ml-auto text-lg font-bold ${cls(m.netReturnPct)}`}>{pct(m.netReturnPct)}</span>
+                  </div>
+                  <p className="font-mono text-xs text-[var(--dim)]">
+                    vol {m.volAnnPct}%/yr · max DD −{m.maxDrawdownPct}% · turnover {m.turnoverPct}% of capital · cost drag {m.costDragBps}bp · avg largest weight {m.avgMaxWeightPct}%
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--dim)]">{m.note}</p>
+                  <p className="mt-1 font-mono text-xs">
+                    Today: predicted vol {m.todayPredVolPct}%/yr{m.todayCashPct > 0 ? ` · cash ${m.todayCashPct}%` : ""} · top weights{" "}
+                    {m.todayTop.map((t) => `${t.label} ${t.weightPct}%`).join(", ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-sm font-semibold">{race.data.verdict}</p>
+          </>
+        )}
+      </section>
+
+      <section aria-label="Professional roadmap" className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
+        <h3 className="font-mono font-bold">Professional roadmap — status, no shortcuts</h3>
+        <p className="mt-1 text-sm text-[var(--dim)]">
+          Built in research order, one phase at a time, each with a kill criterion. Anything needing data we do not legally
+          have is marked blocked — never faked. Evidence below is from search-index excerpts read 27 Dec 2026, not live-verified;
+          magnitudes are hypotheses to test point-in-time, net of Indian costs, not expected returns.
+        </p>
+        <ul className="mt-3 space-y-3 text-sm">
+          <li>
+            <span className="rounded bg-[var(--up)] px-2 py-0.5 font-mono text-xs font-bold text-black">DONE</span>{" "}
+            <strong>Phase 0 — Cost &amp; slippage engine.</strong> Every paper fill, backtest and walk-forward now charges the
+            itemised delivery stack (STT 0.1% each side, stamp 0.015% buy, exchange 0.00307%, SEBI 0.0001%, GST 18% on fees,
+            DP ₹15.34/scrip on sells; round trip ≈22.2bp + DP) plus half-spread tiers and square-root market impact
+            (0.5·σ·√(Q/ADV)). Circuit-locked days are no-fills, so stops no longer magically execute. Rates are Dec-2026
+            secondary sources citing Zerodha/NSE circulars — re-verify before any live use. Turnover budget: 100%/month
+            turnover ≈2.7%/yr statutory cost alone.
+          </li>
+          <li>
+            <span className="rounded bg-[var(--warn)] px-2 py-0.5 font-mono text-xs font-bold text-black">BLOCKED — DATA</span>{" "}
+            <strong>Phase 1 — Quality/value composite.</strong> Needs point-in-time fundamentals (filing broadcast timestamps,
+            restatement vintages) we do not have; using today&apos;s ratios in a backtest would be lookahead. Indian evidence is
+            also mixed: value looks supportive, but profitability/quality findings conflict by sample and definition — one
+            NSE-500 study finds it a strong predictor, an NSE-100 study finds it adds minimally, an older anomaly study finds
+            a negative relation. Do not assume a US-sized quality premium in India. Baseline to replicate when data arrives:
+            NSE&apos;s own NIFTY200 Quality 30 recipe (ROE, debt/equity, EPS-growth variability z-scores).
+          </li>
+          <li>
+            <span className="rounded bg-[var(--up)] px-2 py-0.5 font-mono text-xs font-bold text-black">DONE</span>{" "}
+            <strong>Phase 2 — Risk-based sizing.</strong> The horse-race above (1/N vs inverse-vol vs ERC vs HRP vs
+            min-variance vs vol-target) on identical selection and costs. Kill criterion: a method that cannot beat 1/N
+            repeatedly, net of costs, with lower drawdown does not replace it.
+          </li>
+          <li>
+            <span className="rounded bg-[var(--warn)] px-2 py-0.5 font-mono text-xs font-bold text-black">BLOCKED — DATA</span>{" "}
+            <strong>Phase 3 — Earnings-surprise (PEAD) sleeve.</strong> Needs results broadcast timestamps and EPS history.
+            Evidence genuinely conflicts: a vendor event study (not peer-reviewed, revised numbers) finds beats drift
+            +2.93% by T+63 with next-day entry; a peer-reviewed NSE-100 study (2014–18) finds the market efficient around
+            earnings. Treat as an open question, test as an event study first, kill if the net spread is ≤0 out-of-sample.
+          </li>
+          <li>
+            <span className="rounded bg-[var(--surface2)] px-2 py-0.5 font-mono text-xs font-bold">NEXT</span>{" "}
+            <strong>Phase 4 — Black-Litterman.</strong> Only as a disciplined way to inject factor views into a benchmark
+            (pre-registered τ, confidence from out-of-sample IC, turnover penalty) — after the sizing race has a repeatable
+            winner. Never raw mean-variance on sample means.
+          </li>
+          <li>
+            <span className="rounded bg-[var(--surface2)] px-2 py-0.5 font-mono text-xs font-bold">LAST</span>{" "}
+            <strong>Phase 5 — Regime detection.</strong> Current breadth/vol scaler stays. A Markov/HMM model ships only if
+            filtered (never smoothed — smoothed labels are lookahead) probabilities beat simple volatility targeting
+            out-of-sample, net of costs, under a pre-registered protocol.
+          </li>
+        </ul>
+        <p className="mt-3 text-xs text-[var(--dim)]">
+          Kill criteria for any phase: gross edge &lt;2× round-trip cost at planned turnover; IC sign unstable across
+          walk-forward folds; performance concentrated in &lt;5 names, one sector or one year; fills assumed at circuit
+          locks; fundamentals used before broadcast. Sources:{" "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://papers.ssrn.com/sol3/papers.cfm?abstract_id=1376199">DeMiguel et al. — 1/N vs optimizers</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://www.quantt.co.uk/resources/hierarchical-risk-parity-hrp">HRP (López de Prado)</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="http://www.thierry-roncalli.com/download/erc.pdf">ERC / risk parity</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://archives.nseindia.com/content/indices/Method_NIFTY200_Quality30.pdf">NSE Quality 30 methodology (2019)</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://blog.cetaresearch.com/pead-india/">Ceta PEAD India (vendor)</a>{" · "}
+          <a className="text-[var(--accent)] underline" target="_blank" rel="noreferrer" href="https://www.saral.money/blog/india-brokerage-charges-backtest/">India delivery cost stack</a>
+          . Current NSE methodology may differ from the 2019 document; check the latest before replicating.
+        </p>
+      </section>
+
       <section aria-label="Position sizing calculator" className="rounded-[var(--radius)] bg-[var(--surface)] p-4">
         <h3 className="font-mono font-bold">Position sizing — signal sets drift, sizing sets survival</h3>
         <p className="mt-1 text-sm text-[var(--dim)]">Fixed-fractional: qty = equity × risk% ÷ |entry − stop|, on your paper equity {inr(d.equity)}. Cap any position at 10–20% of equity; total open risk-to-stop ~6–8%. Kelly is a ceiling check only — never full Kelly (it is hypersensitive to overestimated edge).</p>
@@ -941,7 +1049,7 @@ function Quant({ d, onErr }: { d: Dash; onErr: (e: unknown) => void }) {
             <li key={label} className="flex gap-2"><span className="text-[var(--dim)]">{label}</span><span className="ml-auto font-semibold">{inr2(x)}</span></li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-[var(--dim)]">Rates from secondary Sep–Oct 2026 schedules (delivery STT 0.1% each side; ₹1 lakh delivery round trip ≈0.22–0.29% explicit). Finance Acts change these — verify against NSE/broker contract note before any live use. Our paper fills charge 0.12%/side + 0.05% slippage in tests, in line with this stack.</p>
+        <p className="mt-2 text-xs text-[var(--dim)]">Rates from Dec-2026 secondary sources citing Zerodha/NSE circulars (delivery STT 0.1% each side; round trip ≈22.2bp + DP, brokerage assumed ₹0 — other brokers differ). Finance Acts change these — verify against official circulars/contract note before any live use. Paper fills, backtests and walk-forwards now charge exactly this stack plus half-spread tiers (2/5/15bp by liquidity) and square-root market impact; circuit-locked days do not fill.</p>
       </section>
 
       <section aria-label="Go live gate" className="rounded-[var(--radius)] border-2 border-[var(--warn)] p-4 text-sm leading-relaxed">

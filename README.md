@@ -63,7 +63,7 @@ This is expected behaviour, not a bug:
 | Tab | What it is for |
 | --- | --- |
 | **Algo Desk** | Home screen. Paper equity, cash, holdings value, realised P&L, win rate, equity curve, market regime, scan breadth (how many stocks are BUY / WATCH / HOLD / AVOID / SELL), the **Run algo** button, your holdings with a Sell button each, top opportunities, and top gainers/losers. |
-| **🏦 Quant Risk** | Professional risk view: market regime and exposure scalar, multifactor ranking, portfolio VaR (95% / 99%) and Expected Shortfall, beta, volatility, sector concentration, stress tests, drawdown-ladder state, walk-forward validation with deflated Sharpe, position-sizing and India cost-stack calculators, and the trial ledger count. |
+| **🏦 Quant Risk** | Professional risk view: market regime and exposure scalar, multifactor ranking, portfolio VaR (95% / 99%) and Expected Shortfall, beta, volatility, sector concentration, stress tests, drawdown-ladder state, walk-forward validation with deflated Sharpe, a six-method portfolio-sizing horse-race (1/N, inverse-vol, ERC, HRP, min-variance, vol-target), the professional roadmap with phase status and kill criteria, position-sizing and India cost-stack calculators, and the trial ledger count. |
 | **⏱ 5-Day / 1-Month Test** | Honest walk-forward replay: "If this platform had existed for the last 5 trading days / last ~1 month (22 trading days), would it have made money?" Starts in cash, decides each day using only data available at that close (no lookahead), includes charges and slippage, and liquidates at the final close so the profit/loss is booked. Read-only — your paper portfolio is untouched. |
 | **🇮🇳 Alt-Data Index** | Bharat Demand Index experiment: alternative-data style demand scoring by sector, with an option to paper-test a signal. Experimental — treat as a hypothesis, not a proven edge. |
 | **All Stocks** | The full scanned universe (162 liquid NSE large/mid caps across 11 sectors) with price, change, signal and score. Filter by name, sector or signal; sort the list; open any stock for its chart (with moving averages), 52-week range, market cap and signal reasons. **Search and add any other NSE/BSE listing** by symbol or company name (e.g. `DMART`, `PAYTM`, `Mahindra`, `Zomato`). This is also where manual **Paper Buy / Paper Sell** lives. |
@@ -124,11 +124,21 @@ once, immediately, over the full universe:
   down, RSI rises above 65, momentum turns negative, or a Multifactor
   holding's rank decays past 75).
 
-**Costs on every simulated trade:** ~0.12% charges per side (estimated
-brokerage + STT + exchange + GST for delivery). Backtests and walk-forward
-tests additionally assume 0.05% slippage per side. Small capital feels
-this hard: at ₹1,000 only 1-share lots of cheap stocks are affordable, so
-results differ completely from ₹1,00,000.
+**Costs on every simulated trade (itemised cost engine):** the full NSE
+delivery stack — STT 0.1% buy + 0.1% sell, stamp duty 0.015% on buys,
+exchange charge 0.00307%/side, SEBI fee 0.0001%/side, GST 18% on those
+fees, and a flat DP charge of ₹15.34 per scrip on sells (brokerage assumed
+₹0; other brokers differ) — plus implicit slippage: a half-spread tier
+(2/5/15 bp by the stock's liquidity) and square-root market impact
+(0.5 × daily volatility × √(order ÷ average daily traded value)).
+Round trip ≈ 22.2 bp + DP, so small positions and frequent small sells are
+punished exactly as they are in reality. Circuit-locked days are treated as
+no-fills: a stop-loss does not magically execute through a lower circuit.
+Rates are Dec-2026 secondary sources citing Zerodha/NSE circulars — verify
+against official circulars before any live use. Small capital feels this
+hard: at ₹1,000 only 1-share lots of cheap stocks are affordable, so
+results differ completely from ₹1,00,000. Turnover is a budget: turning
+over 100% of the book monthly costs ~2.7%/year in statutory charges alone.
 
 ## Strategies
 
