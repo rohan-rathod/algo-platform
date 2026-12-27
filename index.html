@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:,">
+<title>Algo Platform — Paper Trading Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f4;--panel:#fff;--ink:#101820;--mut:#5b6b7a;--line:#d8e0e8;--acc:#0b6e4f;--accbg:#e2f2ea;--red:#b3261e;--redbg:#fbe9e7;--amb:#8a5a00;--ambbg:#fdf0d3;--nav:#0d1b26;--navink:#e8f0f5}
+@media(prefers-color-scheme:dark){:root{--bg:#0a1118;--panel:#121e29;--ink:#e8f0f5;--mut:#93a7b8;--line:#24384a;--acc:#3ecf9a;--accbg:#123528;--red:#ff8a80;--redbg:#3a1d1a;--amb:#ffcf6e;--ambbg:#38300f;--nav:#08131c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans",system-ui,sans-serif;padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px))}
+.mono{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+header{background:var(--nav);color:var(--navink);padding:20px 16px 14px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 16px}
+header .wrap{padding:0}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+.sub{color:#a9bfce;font-size:14px;margin:0;max-width:640px;line-height:1.45}
+.badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.badge{font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid #33506a;color:#cfe2ee}
+.badge.warn{border-color:#8a5a00;color:#ffcf6e}
+nav.tabs{position:sticky;top:0;z-index:5;background:var(--nav);padding:0 16px}
+nav.tabs .wrap{display:flex;gap:2px;flex-wrap:wrap;padding:0}
+@media(max-width:640px){nav.tabs button{padding:10px 7px;font-size:13px}}
+nav.tabs button{background:none;border:0;color:#a9bfce;font:inherit;font-weight:600;font-size:14px;padding:12px 12px;min-height:44px;cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+nav.tabs button.on{color:#fff;border-bottom-color:#3ecf9a}
+main{padding:18px 0 40px}
+section{display:none}section.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+@media(max-width:760px){.grid{grid-template-columns:1fr 1fr}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stat .k{font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
+.stat .v{font-size:24px;font-weight:700;margin-top:4px}
+.stat .d{font-size:13px;color:var(--mut);margin-top:2px}
+.pos{color:var(--acc)}.neg{color:var(--red)}
+h2{font-size:19px;margin:22px 0 10px}h2:first-child{margin-top:0}
+p.lead{color:var(--mut);line-height:1.55;max-width:720px}
+.btn{background:var(--acc);color:#fff;border:0;border-radius:10px;font:inherit;font-weight:700;font-size:15px;padding:12px 18px;min-height:44px;cursor:pointer}
+@media(prefers-color-scheme:dark){.btn{color:#06251a}}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn.small{padding:8px 12px;min-height:38px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:default}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,input[type=search],input[type=number]{font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);min-height:44px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.05em;padding:8px;border-bottom:1px solid var(--line)}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+tr:last-child td{border-bottom:0}
+.sym{font-weight:700}.nm{color:var(--mut);font-size:12px}
+.pill{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;white-space:nowrap}
+.p-BUY{background:var(--accbg);color:var(--acc)}.p-WATCH{background:var(--ambbg);color:var(--amb)}
+.p-HOLD{background:var(--bg);color:var(--mut)}.p-AVOID,.p-SELL{background:var(--redbg);color:var(--red)}
+.scorebar{width:64px;height:6px;background:var(--line);border-radius:3px;position:relative}
+.scorebar i{position:absolute;top:0;bottom:0;border-radius:3px;background:var(--acc)}
+.scorebar i.neg{background:var(--red)}
+.empty{color:var(--mut);padding:18px;text-align:center;font-size:14px}
+.journal{font-size:13px}.journal div{padding:8px 0;border-bottom:1px solid var(--line)}
+.journal div:last-child{border-bottom:0}
+.note{background:var(--ambbg);color:var(--ink);border-radius:12px;padding:14px 16px;font-size:14px;line-height:1.55}
+ul.tight{line-height:1.65;padding-left:20px}ol.tight{line-height:1.65;padding-left:20px}
+.breadth{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:8px 0}
+.breadth i{display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
+@media(max-width:640px){.hideS{display:none}td,th{padding:8px 5px}.stat .v{font-size:20px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1>Algo Platform</h1>
+<p class="sub">Paper-trading demo for Indian (NSE) stocks. Virtual money, real rules, honest results — test whether a strategy works before risking a rupee.</p>
+<div class="badges">
+<span class="badge warn">Paper trading only — no real money</span>
+<span class="badge">Snapshot: 24 Dec 2026 close</span>
+<span class="badge">162 liquid NSE stocks</span>
+<span class="badge">No profit guaranteed</span>
+</div>
+</div></header>
+<nav class="tabs"><div class="wrap" role="tablist">
+<button class="on" data-t="desk">Algo Desk</button>
+<button data-t="signals">Signals</button>
+<button data-t="results">Honest Results</button>
+<button data-t="risk">Risk</button>
+<button data-t="guide">How to Use</button>
+</div></nav>
+<main class="wrap">
+
+<section id="desk" class="on">
+<div class="grid">
+<div class="card stat"><div class="k">Paper equity</div><div class="v mono" id="eq">₹1,00,000</div><div class="d" id="eqd">Virtual capital</div></div>
+<div class="card stat"><div class="k">Cash</div><div class="v mono" id="cash">₹1,00,000</div><div class="d">Ready to deploy</div></div>
+<div class="card stat"><div class="k">Holdings value</div><div class="v mono" id="hv">₹0</div><div class="d" id="hvd">0 positions</div></div>
+<div class="card stat"><div class="k">Charges paid</div><div class="v mono" id="chg">₹0</div><div class="d">STT, stamp, DP, fees</div></div>
+</div>
+
+<h2>Run the algo</h2>
+<p class="lead">One click buys the strongest BUY signals (max 5 positions, ~20% each) at snapshot prices, with realistic Indian delivery charges. Then use <b>Simulate next day</b> to see a hypothetical market move — it is a random scenario for learning, <b>not a forecast</b>.</p>
+<div class="row">
+<button class="btn" id="runAlgo">▶ Run algo now (paper)</button>
+<button class="btn ghost" id="nextDay">Simulate next day</button>
+<label>Capital <select id="capital"><option value="1000">₹1,000</option><option value="10000">₹10,000</option><option value="100000" selected>₹1,00,000</option><option value="500000">₹5,00,000</option></select></label>
+<button class="btn ghost" id="reset">Reset</button>
+<span class="mono" id="dayLbl" style="color:var(--mut);font-size:13px">Day 0 · 24 Dec 2026 close</span>
+</div>
+<p class="lead" id="msg" aria-live="polite"></p>
+
+<h2>Your holdings</h2>
+<div class="card" style="padding:4px 12px"><div id="holdings"><div class="empty">No positions yet. Run the algo, or paper-buy from the Signals tab.</div></div></div>
+
+<h2>Journal</h2>
+<div class="card journal" id="journal"><div class="empty">Every paper trade and its reason will appear here.</div></div>
+</section>
+
+<section id="signals">
+<h2>Signal snapshot — 24 Dec 2026 close</h2>
+<p class="lead">162 liquid NSE stocks scored −100…+100 from trend (20/50-day averages), RSI and 20-day momentum — a simplified version of the platform's Combo score, computed from real price history up to the 24 Dec 2026 close. Prices are that close, not live quotes. This is not investment advice.</p>
+<div class="card">
+<div class="breadth" id="breadth"></div>
+<div class="legend" id="breadthLegend"></div>
+</div>
+<div class="row" style="margin:16px 0">
+<input type="search" id="q" placeholder="Search symbol or company…" style="flex:1;min-width:180px">
+<select id="sigFilter"><option value="">All signals</option><option>BUY</option><option>WATCH</option><option>HOLD</option><option>AVOID</option><option>SELL</option></select>
+</div>
+<div class="card" style="padding:4px 12px"><table>
+<thead><tr><th>Stock</th><th>Price ₹</th><th class="hideS">Day %</th><th>Signal</th><th class="hideS">Score</th><th class="hideS">RSI</th><th></th></tr></thead>
+<tbody id="sigBody"></tbody></table>
+<div class="empty" id="sigEmpty" style="display:none">No stocks match.</div></div>
+</section>
+
+<section id="results">
+<h2>Honest results so far</h2>
+<p class="lead">Walk-forward tests on the full platform, ₹1,00,000, all charges and slippage included, decisions made only with data available at each close (no lookahead). Read them the honest way: one good month is not proof.</p>
+<div class="grid">
+<div class="card stat"><div class="k">Last 5 trading days</div><div class="v mono neg">−0.41%</div><div class="d">18–24 Dec 2026 · average stock fell −1.93%, algo lost less — but still lost</div></div>
+<div class="card stat"><div class="k">Last 1 month</div><div class="v mono pos">+1.75%</div><div class="d">25 Nov–24 Dec 2026 · only 7 closed trades, one winner carried the month</div></div>
+<div class="card stat"><div class="k">Walk-forward validation</div><div class="v mono">+0.13%</div><div class="d">4 folds, Aug–Dec 2026 · proof score 0.02 — not proven; −1.98% at double costs</div></div>
+<div class="card stat"><div class="k">Multifactor (Pro)</div><div class="v mono neg">−4.64%</div><div class="d">The “pro” strategy is currently the worst performer and is not trusted</div></div>
+</div>
+<h2>What this means</h2>
+<ul class="tight">
+<li>The strategy is <b>not proven</b>. The plan is a 3–6 month paper test with consistent results before real money is even discussed.</li>
+<li>At ₹1,000 capital the same tests lost money (−1.16% / −3.44%) — fixed charges like the ₹15.34 DP fee punish small accounts.</li>
+<li>Turning over 100% of the book monthly costs ~2.7%/year in statutory charges alone. Turnover is a budget.</li>
+<li>Known test limits: fills assumed at close price; scan list is today's liquid universe (mild survivorship bias).</li>
+</ul>
+<div class="note"><b>Paper only.</b> Nothing here is investment advice or a promise of profit. Most retail traders and most algo strategies lose money after costs — that is exactly why this platform tests with virtual money first.</div>
+</section>
+
+<section id="risk">
+<h2>Risk rules (defaults)</h2>
+<div class="grid">
+<div class="card stat"><div class="k">Max positions</div><div class="v mono">5</div><div class="d">~20% of equity each, hard cap 25%</div></div>
+<div class="card stat"><div class="k">Stop-loss</div><div class="v mono neg">−5%</div><div class="d">Per holding, from entry price</div></div>
+<div class="card stat"><div class="k">Take-profit</div><div class="v mono pos">+12%</div><div class="d">Per holding, from entry price</div></div>
+<div class="card stat"><div class="k">Daily loss limit</div><div class="v mono">3%</div><div class="d">Once hit, no new buys that day</div></div>
+</div>
+<ul class="tight">
+<li><b>Sector cap:</b> max 2 positions per sector — no single-sector pile-up.</li>
+<li><b>Liquidity filter:</b> price ≥ ₹20 and average traded value ≥ ~₹2 crore/day; penny/illiquid names are skipped.</li>
+<li><b>Market-regime scaler:</b> breadth and volatility shrink new position sizes to 1× / 0.7× / 0.4×.</li>
+<li><b>Drawdown ladder:</b> as equity falls −5% / −10% / −15% from peak, new-position risk is cut, down to no new buys.</li>
+<li><b>Kill switch:</b> instantly blocks all algo runs. Auto-trading is OFF by default.</li>
+<li><b>Trial ledger:</b> every backtest is logged — winners and losers — so overfitting cannot hide. The bar: deflated Sharpe ≥ 0.95 and still profitable at 2× costs.</li>
+</ul>
+<h2>Costs on every trade</h2>
+<p class="lead">Full NSE delivery stack: STT 0.1% buy + 0.1% sell, stamp duty 0.015% on buys, exchange + SEBI fees, GST 18% on fees, flat DP charge ₹15.34 per scrip on sells, plus slippage. Round trip ≈ 0.22% + DP. This demo applies the same stack.</p>
+<h2>Before any real money — the SEBI gate</h2>
+<ol class="tight">
+<li>3–6 months of consistent, profitable paper results, surviving 2×-cost stress.</li>
+<li>Your own SEBI-registered broker account, in your own name. Tips, front-running and pump-and-dump are illegal.</li>
+<li>Retail algo orders via broker APIs fall under SEBI/exchange algo frameworks — check the current circular and your broker's policy.</li>
+<li>Only money you can afford to lose entirely; start at ~1/10th size; never borrow to trade.</li>
+</ol>
+</section>
+
+<section id="guide">
+<h2>How to use this demo</h2>
+<ol class="tight">
+<li><b>Algo Desk</b> — you start with ₹1,00,000 virtual capital (change it with the Capital selector). Press <b>▶ Run algo now (paper)</b> to buy the strongest signals, or buy manually from Signals.</li>
+<li><b>Simulate next day</b> — applies a hypothetical random market move so you can watch P&amp;L, stop-loss (−5%) and take-profit (+12%) exits work. It is a learning scenario, never a prediction.</li>
+<li><b>Signals</b> — all 162 stocks with price, signal and score from the 24 Dec 2026 close. Search, filter, paper-buy any of them.</li>
+<li><b>Honest Results</b> — the real walk-forward test numbers, losses included.</li>
+<li><b>Risk</b> — the limits that protect the paper portfolio, and the gate before real money.</li>
+<li><b>Reset</b> — start over any time. Nothing is saved; closing the page clears your demo portfolio.</li>
+</ol>
+<h2>FAQ</h2>
+<ul class="tight">
+<li><b>Is this real-time?</b> No. Snapshot of the 24 Dec 2026 close; the full platform uses delayed daily data and decides after market close. Unsuitable for intraday/scalping.</li>
+<li><b>When does it buy and sell?</b> Automatically when you press Run algo (exits first, then strongest entries within risk limits), or manually with Paper Buy / Sell. In the full platform, an after-close auto-run exists but is OFF by default.</li>
+<li><b>Why doesn't equity move on weekends?</b> Market is closed; prices stay at the last close. That is expected, not a bug.</li>
+<li><b>Which strategy should I use?</b> None is proven yet. Combo is the default and least-bad in tests; Multifactor is experimental and currently losing.</li>
+<li><b>When real money?</b> Only after months of consistent paper proof and the SEBI gate on the Risk tab. Paper profit first.</li>
+</ul>
+<div class="note">Educational paper-trading project. Nothing here is investment advice or a promise of profit. Past backtest and paper results do not guarantee future returns. Investments in securities markets are subject to market risks; read all related documents carefully.</div>
+</section>
+</main>
+<footer class="wrap">Algo Platform — paper-trading demo · Snapshot data: 24 Dec 2026 NSE close, 162 liquid stocks · Charges modelled on the NSE delivery stack (Dec 2026 rates) · Simulated “next day” moves are hypothetical and not forecasts.</footer>
+
+<script>
+var STOCKS=[["DIVISLAB","Divi's Laboratories Ltd",12929.0,0.33,100,"BUY",53,11.2],["FORTIS","Fortis Healthcare Ltd",907.6,0.18,100,"BUY",65,9.9],["ABB","ABB India Limited.",7570.0,-0.04,97,"BUY",57,8.8],["BHEL","Bharat Heavy Electricals Ltd",451.6,-0.2,94,"BUY",61,7.8],["BANKBARODA","Bank of Baroda",294.5,-0.07,93,"BUY",54,7.2],["RBLBANK","RBL Bank Ltd",415.5,1.49,92,"BUY",54,6.7],["BSE","BSE Ltd",4251.0,-1.42,91,"BUY",57,6.5],["NYKAA","FSN E-Commerce Ventures Limited",375.75,-0.53,91,"BUY",64,6.4],["CIPLA","Cipla Ltd",1536.6,-1.78,90,"BUY",60,6.0],["POLICYBZR","PB Fintech Limited",1226.6,1.62,87,"BUY",54,4.8],["MANKIND","Mankind Pharma Ltd",2810.0,-1.06,87,"BUY",60,4.7],["PETRONET","Petronet LNG Limited",339.9,0.16,85,"BUY",46,4.1],["SIEMENS","Siemens Ltd",3725.0,-1.39,85,"BUY",55,4.1],["TITAN","Titan Company Ltd",4776.0,-1.42,83,"BUY",63,3.1],["APOLLOHOSP","Apollo Hospitals Enterprise Limited",9457.5,-0.28,81,"BUY",62,2.5],["ALKEM","Alkem Laboratories Ltd",5275.5,-0.86,81,"BUY",61,2.3],["ETERNAL","Eternal Limited",407.15,-0.82,80,"BUY",72,10.7],["LT","Larsen and Toubro Ltd",4220.0,-1.53,80,"BUY",62,2.1],["HINDPETRO","Hindustan Petroleum Corp Ltd",393.2,0.5,80,"BUY",64,2.0],["SWIGGY","Swiggy Limited",205.93,-0.37,80,"BUY",65,12.6],["TORNTPHARM","Torrent Pharmaceuticals Ltd",5115.0,-0.53,80,"BUY",57,1.9],["HAL","Hindustan Aeronautics Ltd",5678.0,-0.86,80,"BUY",66,15.7],["IOC","Indian Oil Corporation Limited",146.69,0.38,79,"BUY",56,1.6],["MRF","MRF Ltd",130485.0,0.06,79,"BUY",59,1.5],["MAXHEALTH","Max Healthcare Institute Limited",1095.2,-1.24,78,"BUY",52,1.3],["MARICO","Marico Limited",950.0,-1.16,78,"BUY",57,1.2],["POWERGRID","Power Grid Corporation of India Limited",267.8,-0.15,76,"BUY",59,0.3],["PHOENIXLTD","The Phoenix Mills Limited",2296.9,-0.13,76,"BUY",55,0.3],["HINDALCO","Hindalco Industries Ltd",919.55,0.2,76,"BUY",56,0.4],["GRASIM","Grasim Industries Limited",3123.4,0.66,71,"BUY",62,-1.7],["INDUSINDBK","IndusInd Bank Limited",1015.2,2.2,68,"BUY",73,5.1],["APOLLOTYRE","Apollo Tyres Limited",440.5,0.2,63,"BUY",66,3.2],["SUNPHARMA","Sun Pharmaceutical Industries Limited",2130.5,-1.09,60,"BUY",82,11.2],["YESBANK","Yes Bank Limited",19.69,6.61,60,"BUY",75,11.4],["EICHERMOT","Eicher Motors Ltd",8335.0,-0.82,60,"BUY",67,1.9],["BIOCON","Biocon Limited",418.9,-2.01,60,"BUY",78,14.8],["ZYDUSLIFE","Zydus Lifesciences Limited",1310.2,-1.6,59,"BUY",79,9.7],["COFORGE","Coforge Limited",2180.0,-4.72,38,"BUY",56,9.0],["LUPIN","Lupin Limited",2122.8,-1.42,30,"WATCH",54,5.9],["KAYNES","Kaynes Technology India Ltd",2709.0,0.56,26,"WATCH",45,0.2],["DEEPAKNTR","Deepak Nitrite Ltd",1570.1,-2.16,22,"WATCH",46,2.6],["HINDZINC","Hindustan Zinc Ltd",534.4,0.27,19,"WATCH",48,1.5],["JSWSTEEL","JSW Steel Limited",1309.4,0.17,16,"WATCH",52,0.5],["HDFCBANK","HDFC Bank Limited",859.8,-0.6,14,"WATCH",48,-0.3],["MOTHERSON","Samvardhana Motherson International Limited",164.0,-0.97,14,"WATCH",51,-0.4],["BAJAJ-AUTO","Bajaj Auto Ltd.",10385.0,0,14,"WATCH",62,-4.3],["M&M","Mahindra and Mahindra Ltd",3442.0,-1.79,12,"WATCH",57,-1.3],["PIDILITIND","Pidilite Industries Ltd",1581.0,-1.37,11,"WATCH",55,-1.5],["LICI","Life Insurance Corporation Of India",401.5,-0.74,10,"WATCH",46,-2.1],["HDFCLIFE","HDFC Life Insurance Company Ltd",583.15,-0.71,10,"WATCH",54,-1.9],["BAJFINANCE","Bajaj Finance Limited",1075.0,-1.1,10,"WATCH",54,-2.1],["TATACONSUM","Tata Consumer Products Ltd",1140.0,-1.7,10,"WATCH",56,-2.1],["JINDALSTEL","Jindal Steel Ltd",1086.7,-0.67,9,"HOLD",46,-2.5],["PERSISTENT","Persistent Systems Ltd",6035.0,-3.13,8,"HOLD",45,-2.7],["NESTLEIND","Nestle India Ltd",1281.5,-0.97,8,"HOLD",46,-2.9],["ANGELONE","Angel One Ltd",375.65,-0.88,7,"HOLD",42,4.9],["BAJAJFINSV","Bajaj Finserv Ltd",1823.7,-0.12,7,"HOLD",60,-3.3],["NAUKRI","Info Edge (India) Ltd",1188.2,-1.4,7,"HOLD",47,-3.3],["HDFCAMC","HDFC Asset Management Company Ltd",2620.0,-1.91,5,"HOLD",51,-3.9],["CROMPTON","Crompton Greaves Consumer Electricals Limited",216.0,-1.46,5,"HOLD",69,0.2],["MCX","Multi Commodity Exchange of India Limited",3940.0,-1.38,2,"HOLD",38,2.7],["CHOLAFIN","Cholamandalam Investment and Finance Company Ltd",1743.1,0.52,1,"HOLD",53,-5.4],["BEL","Bharat Electronics Ltd",412.4,-2.72,0,"HOLD",43,2.0],["ICICIBANK","ICICI Bank Limited",1630.0,-0.13,-2,"HOLD",41,1.2],["NHPC","NHPC Ltd",76.48,-0.77,-3,"HOLD",38,0.8],["ULTRACEMCO","UltraTech Cement Ltd",11797.0,-1.11,-3,"HOLD",48,-7.4],["KOTAKBANK","Kotak Mahindra Bank Ltd",510.0,-0.12,-5,"HOLD",32,0.0],["HINDUNILVR","Hindustan Unilever Ltd",2125.0,-2.92,-6,"HOLD",35,-0.3],["INDHOTEL","The Indian Hotels Company Limited",880.0,-0.56,-7,"HOLD",39,-0.8],["AXISBANK","Axis Bank Limited",1393.3,-0.56,-8,"HOLD",37,-1.0],["NTPC","NTPC Ltd",316.2,-1.0,-8,"HOLD",43,-1.3],["TRENT","Trent Ltd",3211.0,0.23,-9,"HOLD",34,-1.6],["PVRINOX","PVR INOX Ltd",1617.6,-3.46,-10,"AVOID",44,-2.0],["VBL","Varun Beverages Limited",418.2,-1.25,-11,"AVOID",42,-2.4],["DMART","Avenue Supermarts Limited",3430.0,-1.04,-12,"AVOID",36,-2.9],["ASIANPAINT","Asian Paints Limited",2470.0,-1.79,-12,"AVOID",37,-2.9],["DIXON","Dixon Technologies (India) Ltd",12384.0,-0.29,-12,"AVOID",44,-2.6],["AUBANK","AU Small Finance Bank Limited",952.0,-0.18,-13,"AVOID",44,-3.1],["PNB","Punjab National Bank",142.49,-0.09,-13,"AVOID",40,-3.4],["SRF","SRF Ltd",2430.9,-2.33,-13,"AVOID",35,-3.4],["ITC","ITC Ltd",296.5,-2.44,-14,"AVOID",43,-3.4],["DLF","DLF Ltd",779.2,-1.32,-14,"AVOID",42,-3.5],["SBIN","State Bank of India",1092.0,0.02,-15,"AVOID",40,-3.9],["GAIL","Gail (India) Ltd",180.61,-1.14,-15,"AVOID",36,-3.9],["FEDERALBNK","Federal Bank Ltd",341.1,-0.12,-16,"AVOID",33,-4.4],["DRREDDY","Dr. Reddy's Laboratories Limited",1329.5,-1.15,-16,"AVOID",41,-4.5],["UBL","United Breweries Ltd",1219.7,-2.6,-16,"AVOID",36,-4.3],["DEVYANI","Devyani International Limited",120.19,-0.51,-17,"AVOID",42,-4.7],["CDSL","Central Depository Services (India) Ltd",1368.0,-0.86,-18,"AVOID",35,-5.1],["HCLTECH","HCL Technologies Ltd",1394.0,-2.18,-18,"AVOID",45,-5.1],["MARUTI","Maruti Suzuki India Ltd",13231.0,-1.63,-19,"AVOID",39,-5.6],["INDIGO","Interglobe Aviation Ltd",5300.0,-2.08,-19,"AVOID",36,-5.8],["TCS","Tata Consultancy Services Ltd",2474.9,-1.0,-21,"AVOID",43,-6.3],["UNIONBANK","Union Bank of India",196.44,-0.16,-21,"AVOID",39,-6.5],["CANBK","Canara Bank",123.74,-0.21,-21,"AVOID",36,-6.5],["TVSMOTOR","TVS Motor Company Limited",4240.0,-0.99,-22,"AVOID",41,-6.8],["WIPRO","Wipro Limited",182.13,-2.64,-23,"AVOID",32,-7.3],["AMBER","Amber Enterprises India Ltd",6342.0,-1.2,-23,"AVOID",34,-7.1],["VOLTAS","Voltas Ltd",1125.5,-4.4,-24,"AVOID",35,-7.4],["INFY","Infosys Limited",1083.5,-2.03,-26,"AVOID",35,-8.4],["DABUR","Dabur India Limited",380.3,-1.48,-28,"AVOID",30,-9.1],["BLUESTARCO","Blue Star Ltd",1615.0,-1.36,-28,"AVOID",30,-9.3],["HEROMOTOCO","Hero MotoCorp Ltd",5230.0,-0.38,-29,"AVOID",41,-9.7],["IREDA","Indian Renewable Energy Development Agency Ltd",115.05,-1.45,-29,"AVOID",35,-9.4],["BRITANNIA","Britannia Industries Ltd",4691.6,-1.13,-29,"AVOID",35,-9.5],["TECHM","Tech Mahindra Limited",890.7,-3.61,-30,"AVOID",45,-52.0],["GODREJPROP","Godrej Properties Ltd",1780.0,-1.91,-30,"AVOID",45,-11.2],["OFSS","Oracle Financial Services Software Ltd",9350.0,-3.67,-33,"AVOID",48,0.6],["SBILIFE","SBI Life Insurance Company Ltd",1739.5,-0.25,-39,"SELL",28,-5.6],["ADANIPORTS","Adani Ports and Special Economic Zone Ltd",1797.3,-1.46,-40,"SELL",10,-6.0],["JUBLFOOD","Jubilant Foodworks Ltd",412.45,-1.2,-42,"SELL",49,-3.0],["MUTHOOTFIN","Muthoot Finance Ltd",2472.0,0.91,-43,"SELL",48,-3.4],["BHARTIARTL","Bharti Airtel Ltd",1940.0,-2.51,-44,"SELL",27,-7.7],["IDFCFIRSTB","IDFC First Bank Ltd",80.13,-1.07,-44,"SELL",26,-7.6],["OBEROIRLTY","Oberoi Realty Limited",1760.0,-2.47,-44,"SELL",26,-7.6],["GMRAIRPORT","GMR Airports Ltd (India)",92.33,0.4,-47,"SELL",28,-8.8],["BPCL","Bharat Petroleum Corporation Limited",291.8,-0.6,-48,"SELL",49,-5.2],["CUMMINSIND","Cummins India Ltd",4219.7,-1.84,-48,"SELL",41,2.9],["PRESTIGE","Prestige Estates Projects Limited",1655.7,-1.29,-49,"SELL",29,-9.6],["RELIANCE","Reliance Industries Limited",1228.8,-0.5,-50,"SELL",9,-12.0],["GODREJCP","Godrej Consumer Products Ltd",847.0,-2.64,-50,"SELL",13,-10.6],["COLPAL","Colgate-Palmolive (India) Ltd",1598.2,-1.04,-50,"SELL",24,-11.2],["THERMAX","Thermax Limited",2677.7,-0.88,-55,"SELL",38,0.0],["CGPOWER","CG Power and Industrial Solutions Limited",777.9,-1.53,-56,"SELL",31,-0.5],["NATIONALUM","National Aluminium Co Ltd",291.7,-0.27,-58,"SELL",42,-1.1],["COALINDIA","Coal India Limited",383.0,0.16,-59,"SELL",44,-1.5],["TATAPOWER","Tata Power Company Ltd",316.9,-0.63,-60,"SELL",41,-2.0],["JSWENERGY","JSW Energy Ltd",475.1,-1.99,-60,"SELL",40,-2.1],["RVNL","Rail Vikas Nigam Ltd",183.5,-0.32,-60,"SELL",44,-1.9],["ONGC","Oil and Natural Gas Corporation Ltd",216.54,-0.62,-62,"SELL",37,-2.8],["KEI","KEI Industries Ltd",3522.4,-1.28,-63,"SELL",39,-3.4],["NMDC","NMDC Ltd",65.1,-0.52,-63,"SELL",34,-3.2],["TATASTEEL","Tata Steel Ltd",158.41,-0.57,-63,"SELL",40,-3.1],["POLYCAB","Polycab India Limited",7085.0,-0.84,-64,"SELL",38,-3.6],["TMPV","Tata Motors Passenger Vehicles Ltd",249.75,-1.28,-67,"SELL",39,-4.7],["CONCOR","Container Corporation of India Ltd",400.0,-0.25,-67,"SELL",33,-5.0],["IRFC","Indian Railway Finance Corp Ltd",77.04,0.38,-71,"SELL",30,-6.4],["VEDL","Vedanta Ltd",222.0,-0.36,-72,"SELL",31,-6.7],["BATAINDIA","Bata India Ltd",583.05,-0.2,-75,"SELL",33,-8.2],["SBICARD","SBI Cards and Payment Services Ltd",537.9,0.18,-76,"SELL",38,-8.2],["PAYTM","One 97 Communications Ltd",1611.0,-3.91,-77,"SELL",30,-8.9],["SHRIRAMFIN","Shriram Finance Limited",872.3,-0.23,-78,"SELL",37,-9.3],["MPHASIS","Mphasis Ltd",2267.0,-3.84,-79,"SELL",43,-9.7],["BANDHANBNK","Bandhan Bank Ltd",152.8,0.53,-80,"SELL",42,-9.8],["ASHOKLEY","Ashok Leyland Limited",140.51,-1.05,-80,"SELL",33,-10.0],["PAGEIND","Page Industries Limited",29500.0,-0.34,-86,"SELL",25,-4.4],["RECLTD","REC Limited",279.85,-0.9,-90,"SELL",28,-5.9],["IRCTC","Indian Railway Catering and Tourism Corporation Ltd",425.35,-1.14,-91,"SELL",28,-6.3],["IDEA","Vodafone Idea Ltd",10.83,-0.28,-92,"SELL",17,-6.6],["PFC","Power Finance Corporation Ltd",304.8,-0.05,-95,"SELL",26,-7.9],["SUPREMEIND","Supreme Industries Ltd",2891.9,-2.07,-96,"SELL",20,-8.5],["JIOFIN","Jio Financial Services Limited",203.1,-0.68,-100,"SELL",24,-10.5],["ADANIGREEN","Adani Green Energy Ltd",1072.2,1.68,-100,"SELL",19,-20.5],["SUZLON","Suzlon Energy Limited",31.0,-0.96,-100,"SELL",13,-14.6],["ABFRL","Aditya Birla Fashion and Retail Limited",32.97,-1.46,-100,"SELL",20,-15.2],["HAVELLS","Havells India Ltd",1017.7,-1.65,-100,"SELL",11,-13.8],["UPL","UPL Limited",484.1,-0.45,-100,"SELL",10,-14.3],["AMBUJACEM","Ambuja Cements Ltd",327.9,-0.64,-100,"SELL",21,-16.1],["SHREECEM","Shree Cement Ltd",21995.0,-1.28,-100,"SELL",16,-13.2],["ADANIENT","Adani Enterprises Limited",2286.8,1.19,-100,"SELL",8,-14.0],["ASTRAL","Astral Limited",1132.0,-3.06,-100,"SELL",24,-10.0],["SUNTV","Sun Tv Network Ltd",553.4,-0.98,-100,"SELL",18,-14.6]]; // [sym,name,price,chg%,score,signal,rsi,momentum%]
+var bySym={}; STOCKS.forEach(function(s){bySym[s[0]]=s});
+var prices={}; STOCKS.forEach(function(s){prices[s[0]]=s[2]});
+var START=100000,cash=START,holdings={},journal=[],charges=0,day=0,seed=42;
+function rnd(){seed=(seed*1103515245+12345)%2147483648;return seed/2147483648}
+function inr(n){var neg=n<0;n=Math.abs(Math.round(n));var s=n.toLocaleString('en-IN');return (neg?'−₹':'₹')+s}
+function buyCharges(v){return v*(0.001+0.00015+0.0000307*1.18+0.000001*1.18)}
+function sellCharges(v){return v*(0.001+0.0000307*1.18+0.000001*1.18)+15.34}
+function equity(){var h=0;for(var k in holdings)h+=holdings[k].qty*prices[k];return cash+h}
+function log(t){journal.unshift(t);renderJournal()}
+function renderJournal(){var el=document.getElementById('journal');
+ el.innerHTML=journal.length?journal.map(function(j){return '<div>'+j+'</div>'}).join(''):'<div class="empty">Every paper trade and its reason will appear here.</div>'}
+function render(){
+ var h=0,n=0,rows='';
+ for(var k in holdings){var p=holdings[k],val=p.qty*prices[k];h+=val;n++;
+  var pl=val-p.qty*p.avg,pc=(prices[k]/p.avg-1)*100;
+  rows+='<table><tr><td><span class="sym">'+k+'</span><div class="nm">'+bySym[k][1]+'</div></td>'+
+  '<td class="mono">'+p.qty+' × '+inr(prices[k])+'<div class="nm">avg '+inr(p.avg)+'</div></td>'+
+  '<td class="mono '+(pl>=0?'pos':'neg')+'">'+inr(pl)+'<div class="nm">'+(pc>=0?'+':'')+pc.toFixed(2)+'%</div></td>'+
+  '<td style="text-align:right"><button class="btn ghost small" onclick="sellAll(\''+k+'\',\'Manual sell\')">Sell</button></td></tr></table>'}
+ document.getElementById('holdings').innerHTML=n?rows:'<div class="empty">No positions yet. Run the algo, or paper-buy from the Signals tab.</div>';
+ var eq=cash+h,ret=(eq/START-1)*100;
+ document.getElementById('eq').textContent=inr(eq);
+ document.getElementById('eqd').innerHTML='<span class="'+(ret>=0?'pos':'neg')+'">'+(ret>=0?'+':'')+ret.toFixed(2)+'%</span> vs '+inr(START)+' start';
+ document.getElementById('cash').textContent=inr(cash);
+ document.getElementById('hv').textContent=inr(h);
+ document.getElementById('hvd').textContent=n+' position'+(n===1?'':'s')+' · max 5';
+ document.getElementById('chg').textContent=inr(charges);
+ document.getElementById('dayLbl').textContent='Day '+day+(day===0?' · 24 Dec 2026 close':' · simulated');
+}
+function buy(sym,why){
+ if(holdings[sym])return 'Already holding '+sym+'.';
+ if(Object.keys(holdings).length>=5)return 'Max 5 positions reached — sell something first.';
+ var budget=Math.min(equity()*0.20,cash),price=prices[sym];
+ var qty=Math.floor(budget/(price*1.0012));
+ if(qty<1)return 'Not enough cash for even 1 share of '+sym+' ('+inr(price)+').';
+ var val=qty*price,ch=buyCharges(val);
+ if(val+ch>cash){qty=Math.floor((cash-ch)/price);if(qty<1)return 'Not enough cash.';val=qty*price;ch=buyCharges(val)}
+ cash-=val+ch;charges+=ch;holdings[sym]={qty:qty,avg:price};
+ log('<b>BUY '+sym+'</b> '+qty+' × '+inr(price)+' · charges '+inr(ch)+' · '+why);
+ render();return null;
+}
+function sellAll(sym,why){
+ var p=holdings[sym];if(!p)return;
+ var val=p.qty*prices[sym],ch=sellCharges(val),pl=val-ch-p.qty*p.avg;
+ cash+=val-ch;charges+=ch;delete holdings[sym];
+ log('<b>SELL '+sym+'</b> '+p.qty+' × '+inr(prices[sym])+' · charges '+inr(ch)+' · P&amp;L <span class="'+(pl>=0?'pos':'neg')+'">'+inr(pl)+'</span> · '+why);
+ render();
+}
+document.getElementById('runAlgo').onclick=function(){
+ var msg=document.getElementById('msg'),bought=[];
+ // exits first
+ Object.keys(holdings).forEach(function(k){var pc=(prices[k]/holdings[k].avg-1)*100;
+  if(pc<=-5)sellAll(k,'Stop-loss −5%');else if(pc>=12)sellAll(k,'Take-profit +12%')});
+ var cands=STOCKS.filter(function(s){return s[5]==='BUY'&&!holdings[s[0]]}).slice(0,12);
+ for(var i=0;i<cands.length&&Object.keys(holdings).length<5;i++){
+  var before=Object.keys(holdings).length;
+  var err=buy(cands[i][0],'Algo: BUY signal, score '+cands[i][4]);
+  if(!err&&Object.keys(holdings).length>before)bought.push(cands[i][0]);
+ }
+ msg.textContent=bought.length?('Algo bought '+bought.join(', ')+' (paper). Cash sitting idle is also a decision — position size is capped at ~20% each.'):'Algo bought nothing: positions full, already holding the top signals, or cash too low for 1 share. That is a valid decision.';
+ render();
+};
+document.getElementById('nextDay').onclick=function(){
+ day++;
+ STOCKS.forEach(function(s){var drift=(s[4]/100)*0.004;var shock=(rnd()+rnd()+rnd()-1.5)*0.018;
+  prices[s[0]]=Math.max(1,prices[s[0]]*(1+drift+shock))});
+ Object.keys(holdings).forEach(function(k){var pc=(prices[k]/holdings[k].avg-1)*100;
+  if(pc<=-5)sellAll(k,'Stop-loss −5% (simulated day '+day+')');
+  else if(pc>=12)sellAll(k,'Take-profit +12% (simulated day '+day+')')});
+ document.getElementById('msg').textContent='Simulated day '+day+': hypothetical random market move applied. Not a forecast — run it a few times and watch how charges and exits behave.';
+ render();renderSignals();
+};
+function reset(){START=+document.getElementById('capital').value;cash=START;holdings={};journal=[];charges=0;day=0;seed=42;
+ STOCKS.forEach(function(s){prices[s[0]]=s[2]});
+ document.getElementById('msg').textContent='Reset to '+inr(START)+' virtual capital at 24 Dec 2026 close prices.';
+ render();renderJournal();renderSignals();}
+document.getElementById('reset').onclick=reset;
+document.getElementById('capital').onchange=reset;
+
+// signals
+var counts={BUY:0,WATCH:0,HOLD:0,AVOID:0,SELL:0};
+STOCKS.forEach(function(s){counts[s[5]]++});
+var colors={BUY:'#0b6e4f',WATCH:'#d9a400',HOLD:'#8aa0b4',AVOID:'#e07a5f',SELL:'#b3261e'};
+document.getElementById('breadth').innerHTML=Object.keys(counts).map(function(k){
+ return '<i style="background:'+colors[k]+';width:'+(counts[k]/STOCKS.length*100)+'%"></i>'}).join('');
+document.getElementById('breadthLegend').innerHTML=Object.keys(counts).map(function(k){
+ return '<span><b style="color:'+colors[k]+'">●</b> '+k+' '+counts[k]+'</span>'}).join('');
+function renderSignals(){
+ var q=document.getElementById('q').value.toLowerCase(),f=document.getElementById('sigFilter').value,rows='',shown=0;
+ STOCKS.forEach(function(s){
+  if(f&&s[5]!==f)return;
+  if(q&&(s[0].toLowerCase().indexOf(q)<0&&s[1].toLowerCase().indexOf(q)<0))return;
+  shown++;
+  var sc=s[4],w=Math.abs(sc)/2,left=sc>=0?50:50-w;
+  rows+='<tr><td><span class="sym">'+s[0]+'</span><div class="nm">'+s[1]+'</div></td>'+
+  '<td class="mono">'+prices[s[0]].toLocaleString('en-IN',{maximumFractionDigits:2})+'</td>'+
+  '<td class="mono hideS '+(s[3]>=0?'pos':'neg')+'">'+(s[3]>=0?'+':'')+s[3].toFixed(2)+'%</td>'+
+  '<td><span class="pill p-'+s[5]+'">'+s[5]+'</span></td>'+
+  '<td class="hideS"><div class="scorebar"><i class="'+(sc<0?'neg':'')+'" style="left:'+left+'%;width:'+w+'%"></i></div><span class="mono" style="font-size:12px">'+sc+'</span></td>'+
+  '<td class="mono hideS">'+s[6]+'</td>'+
+  '<td style="text-align:right"><button class="btn ghost small" onclick="manualBuy(\''+s[0]+'\')">Paper Buy</button></td></tr>';
+ });
+ document.getElementById('sigBody').innerHTML=rows;
+ document.getElementById('sigEmpty').style.display=shown?'none':'block';
+}
+function manualBuy(sym){var err=buy(sym,'Manual paper buy');
+ document.querySelector('[data-t="desk"]').click();
+ document.getElementById('msg').textContent=err||('Paper-bought '+sym+'. Watch it in Holdings, or simulate the next day.');}
+document.getElementById('q').oninput=renderSignals;
+document.getElementById('sigFilter').onchange=renderSignals;
+
+// tabs
+document.querySelectorAll('nav.tabs button').forEach(function(b){b.onclick=function(){
+ document.querySelectorAll('nav.tabs button').forEach(function(x){x.classList.remove('on')});
+ document.querySelectorAll('section').forEach(function(x){x.classList.remove('on')});
+ b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on');
+ window.scrollTo(0,0);}});
+render();renderSignals();
+</script>
+</body>
+</html>
