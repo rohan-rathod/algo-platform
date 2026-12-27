@@ -64,6 +64,14 @@ ul.tight{line-height:1.65;padding-left:20px}ol.tight{line-height:1.65;padding-le
 .breadth i{display:block}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mut)}
 footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
+.charts{display:grid;grid-template-columns:1.6fr 1fr;gap:12px}
+@media(max-width:760px){.charts{grid-template-columns:1fr}}
+.chartbox svg{width:100%;height:auto;display:block}
+.bar-row{display:grid;grid-template-columns:92px 1fr 44px;gap:8px;align-items:center;font-size:13px;padding:3px 0}
+.bar-track{background:var(--line);border-radius:4px;height:12px;position:relative}
+.bar-fill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--acc)}
+.legend2{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--mut);margin-top:8px}
+.symbtn{background:none;border:0;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;padding:2px 0;text-align:left}
 @media(max-width:640px){.hideS{display:none}td,th{padding:8px 5px}.stat .v{font-size:20px}}
 </style>
 </head>
@@ -95,6 +103,12 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <div class="card stat"><div class="k">Charges paid</div><div class="v mono" id="chg">₹0</div><div class="d">STT, stamp, DP, fees</div></div>
 </div>
 
+<h2>Charts</h2>
+<div class="charts">
+<div class="card chartbox"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Equity curve (this session)</div><div id="eqChart"></div><div class="legend2" id="eqLegend"></div></div>
+<div class="card chartbox"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Allocation by sector</div><div id="allocChart"></div><div class="legend2" id="allocLegend"></div></div>
+</div>
+
 <h2>Run the algo</h2>
 <p class="lead">One click buys the strongest BUY signals (max 5 positions, ~20% each) at snapshot prices, with realistic Indian delivery charges. Then use <b>Simulate next day</b> to see a hypothetical market move — it is a random scenario for learning, <b>not a forecast</b>.</p>
 <div class="row">
@@ -120,12 +134,17 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <div class="breadth" id="breadth"></div>
 <div class="legend" id="breadthLegend"></div>
 </div>
+<div class="charts" style="margin-top:12px">
+<div class="card"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Top BUY scores</div><div id="topBuy" style="margin-top:8px"></div></div>
+<div class="card"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">BUY signals by sector</div><div id="sectorBuy" style="margin-top:8px"></div></div>
+</div>
+<div class="card chartbox" id="stockDetail" style="margin-top:12px;display:none"></div>
 <div class="row" style="margin:16px 0">
 <input type="search" id="q" placeholder="Search symbol or company…" style="flex:1;min-width:180px">
 <select id="sigFilter"><option value="">All signals</option><option>BUY</option><option>WATCH</option><option>HOLD</option><option>AVOID</option><option>SELL</option></select>
 </div>
 <div class="card" style="padding:4px 12px"><table>
-<thead><tr><th>Stock</th><th>Price ₹</th><th class="hideS">Day %</th><th>Signal</th><th class="hideS">Score</th><th class="hideS">RSI</th><th></th></tr></thead>
+<thead><tr><th>Stock</th><th>Trend</th><th>Price ₹</th><th class="hideS">Day %</th><th>Signal</th><th class="hideS">Score</th><th class="hideS">RSI</th><th></th></tr></thead>
 <tbody id="sigBody"></tbody></table>
 <div class="empty" id="sigEmpty" style="display:none">No stocks match.</div></div>
 </section>
@@ -186,6 +205,15 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <li><b>Risk</b> — the limits that protect the paper portfolio, and the gate before real money.</li>
 <li><b>Reset</b> — start over any time. Nothing is saved; closing the page clears your demo portfolio.</li>
 </ol>
+<h2>Real market prices — what it would take</h2>
+<p class="lead">This website is a static page: it cannot fetch live prices, and it must never hold broker API keys (anyone viewing the page could steal them). Trading on real market prices needs a different setup:</p>
+<ol class="tight">
+<li><b>A backend server</b> (always-on, e.g. a small cloud VM) that holds API keys securely, fetches prices, runs the algo and stores the portfolio. GitHub Pages / this page can only be the front-end display.</li>
+<li><b>A broker API account</b> in your own name — e.g. Zerodha Kite Connect, Upstox or Dhan APIs — for live quotes (websocket tick stream) and, later, order placement. Check each broker's current pricing and terms; most require a daily login/token refresh.</li>
+<li><b>SEBI / exchange algo rules:</b> retail algo orders routed through broker APIs fall under SEBI's algo framework — the algo typically must be registered/approved through your broker before live automated orders. Confirm the current circular with your broker; do not bypass it.</li>
+<li><b>Cheaper middle path (recommended now):</b> end-of-day paper trading. After each market close, refresh this snapshot with that day's real closing prices and signals. For a swing strategy that decides once a day, live ticks add cost and risk, not edge.</li>
+<li><b>Real-money gate stays:</b> months of consistent paper proof first, then the Risk-tab checklist. Live prices do not make an unproven strategy profitable — they only make losses arrive faster.</li>
+</ol>
 <h2>FAQ</h2>
 <ul class="tight">
 <li><b>Is this real-time?</b> No. Snapshot of the 24 Dec 2026 close; the full platform uses delayed daily data and decides after market close. Unsuitable for intraday/scalping.</li>
@@ -202,7 +230,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <script>
 var STOCKS=[["DIVISLAB","Divi's Laboratories Ltd",12929.0,0.33,100,"BUY",53,11.2],["FORTIS","Fortis Healthcare Ltd",907.6,0.18,100,"BUY",65,9.9],["ABB","ABB India Limited.",7570.0,-0.04,97,"BUY",57,8.8],["BHEL","Bharat Heavy Electricals Ltd",451.6,-0.2,94,"BUY",61,7.8],["BANKBARODA","Bank of Baroda",294.5,-0.07,93,"BUY",54,7.2],["RBLBANK","RBL Bank Ltd",415.5,1.49,92,"BUY",54,6.7],["BSE","BSE Ltd",4251.0,-1.42,91,"BUY",57,6.5],["NYKAA","FSN E-Commerce Ventures Limited",375.75,-0.53,91,"BUY",64,6.4],["CIPLA","Cipla Ltd",1536.6,-1.78,90,"BUY",60,6.0],["POLICYBZR","PB Fintech Limited",1226.6,1.62,87,"BUY",54,4.8],["MANKIND","Mankind Pharma Ltd",2810.0,-1.06,87,"BUY",60,4.7],["PETRONET","Petronet LNG Limited",339.9,0.16,85,"BUY",46,4.1],["SIEMENS","Siemens Ltd",3725.0,-1.39,85,"BUY",55,4.1],["TITAN","Titan Company Ltd",4776.0,-1.42,83,"BUY",63,3.1],["APOLLOHOSP","Apollo Hospitals Enterprise Limited",9457.5,-0.28,81,"BUY",62,2.5],["ALKEM","Alkem Laboratories Ltd",5275.5,-0.86,81,"BUY",61,2.3],["ETERNAL","Eternal Limited",407.15,-0.82,80,"BUY",72,10.7],["LT","Larsen and Toubro Ltd",4220.0,-1.53,80,"BUY",62,2.1],["HINDPETRO","Hindustan Petroleum Corp Ltd",393.2,0.5,80,"BUY",64,2.0],["SWIGGY","Swiggy Limited",205.93,-0.37,80,"BUY",65,12.6],["TORNTPHARM","Torrent Pharmaceuticals Ltd",5115.0,-0.53,80,"BUY",57,1.9],["HAL","Hindustan Aeronautics Ltd",5678.0,-0.86,80,"BUY",66,15.7],["IOC","Indian Oil Corporation Limited",146.69,0.38,79,"BUY",56,1.6],["MRF","MRF Ltd",130485.0,0.06,79,"BUY",59,1.5],["MAXHEALTH","Max Healthcare Institute Limited",1095.2,-1.24,78,"BUY",52,1.3],["MARICO","Marico Limited",950.0,-1.16,78,"BUY",57,1.2],["POWERGRID","Power Grid Corporation of India Limited",267.8,-0.15,76,"BUY",59,0.3],["PHOENIXLTD","The Phoenix Mills Limited",2296.9,-0.13,76,"BUY",55,0.3],["HINDALCO","Hindalco Industries Ltd",919.55,0.2,76,"BUY",56,0.4],["GRASIM","Grasim Industries Limited",3123.4,0.66,71,"BUY",62,-1.7],["INDUSINDBK","IndusInd Bank Limited",1015.2,2.2,68,"BUY",73,5.1],["APOLLOTYRE","Apollo Tyres Limited",440.5,0.2,63,"BUY",66,3.2],["SUNPHARMA","Sun Pharmaceutical Industries Limited",2130.5,-1.09,60,"BUY",82,11.2],["YESBANK","Yes Bank Limited",19.69,6.61,60,"BUY",75,11.4],["EICHERMOT","Eicher Motors Ltd",8335.0,-0.82,60,"BUY",67,1.9],["BIOCON","Biocon Limited",418.9,-2.01,60,"BUY",78,14.8],["ZYDUSLIFE","Zydus Lifesciences Limited",1310.2,-1.6,59,"BUY",79,9.7],["COFORGE","Coforge Limited",2180.0,-4.72,38,"BUY",56,9.0],["LUPIN","Lupin Limited",2122.8,-1.42,30,"WATCH",54,5.9],["KAYNES","Kaynes Technology India Ltd",2709.0,0.56,26,"WATCH",45,0.2],["DEEPAKNTR","Deepak Nitrite Ltd",1570.1,-2.16,22,"WATCH",46,2.6],["HINDZINC","Hindustan Zinc Ltd",534.4,0.27,19,"WATCH",48,1.5],["JSWSTEEL","JSW Steel Limited",1309.4,0.17,16,"WATCH",52,0.5],["HDFCBANK","HDFC Bank Limited",859.8,-0.6,14,"WATCH",48,-0.3],["MOTHERSON","Samvardhana Motherson International Limited",164.0,-0.97,14,"WATCH",51,-0.4],["BAJAJ-AUTO","Bajaj Auto Ltd.",10385.0,0,14,"WATCH",62,-4.3],["M&M","Mahindra and Mahindra Ltd",3442.0,-1.79,12,"WATCH",57,-1.3],["PIDILITIND","Pidilite Industries Ltd",1581.0,-1.37,11,"WATCH",55,-1.5],["LICI","Life Insurance Corporation Of India",401.5,-0.74,10,"WATCH",46,-2.1],["HDFCLIFE","HDFC Life Insurance Company Ltd",583.15,-0.71,10,"WATCH",54,-1.9],["BAJFINANCE","Bajaj Finance Limited",1075.0,-1.1,10,"WATCH",54,-2.1],["TATACONSUM","Tata Consumer Products Ltd",1140.0,-1.7,10,"WATCH",56,-2.1],["JINDALSTEL","Jindal Steel Ltd",1086.7,-0.67,9,"HOLD",46,-2.5],["PERSISTENT","Persistent Systems Ltd",6035.0,-3.13,8,"HOLD",45,-2.7],["NESTLEIND","Nestle India Ltd",1281.5,-0.97,8,"HOLD",46,-2.9],["ANGELONE","Angel One Ltd",375.65,-0.88,7,"HOLD",42,4.9],["BAJAJFINSV","Bajaj Finserv Ltd",1823.7,-0.12,7,"HOLD",60,-3.3],["NAUKRI","Info Edge (India) Ltd",1188.2,-1.4,7,"HOLD",47,-3.3],["HDFCAMC","HDFC Asset Management Company Ltd",2620.0,-1.91,5,"HOLD",51,-3.9],["CROMPTON","Crompton Greaves Consumer Electricals Limited",216.0,-1.46,5,"HOLD",69,0.2],["MCX","Multi Commodity Exchange of India Limited",3940.0,-1.38,2,"HOLD",38,2.7],["CHOLAFIN","Cholamandalam Investment and Finance Company Ltd",1743.1,0.52,1,"HOLD",53,-5.4],["BEL","Bharat Electronics Ltd",412.4,-2.72,0,"HOLD",43,2.0],["ICICIBANK","ICICI Bank Limited",1630.0,-0.13,-2,"HOLD",41,1.2],["NHPC","NHPC Ltd",76.48,-0.77,-3,"HOLD",38,0.8],["ULTRACEMCO","UltraTech Cement Ltd",11797.0,-1.11,-3,"HOLD",48,-7.4],["KOTAKBANK","Kotak Mahindra Bank Ltd",510.0,-0.12,-5,"HOLD",32,0.0],["HINDUNILVR","Hindustan Unilever Ltd",2125.0,-2.92,-6,"HOLD",35,-0.3],["INDHOTEL","The Indian Hotels Company Limited",880.0,-0.56,-7,"HOLD",39,-0.8],["AXISBANK","Axis Bank Limited",1393.3,-0.56,-8,"HOLD",37,-1.0],["NTPC","NTPC Ltd",316.2,-1.0,-8,"HOLD",43,-1.3],["TRENT","Trent Ltd",3211.0,0.23,-9,"HOLD",34,-1.6],["PVRINOX","PVR INOX Ltd",1617.6,-3.46,-10,"AVOID",44,-2.0],["VBL","Varun Beverages Limited",418.2,-1.25,-11,"AVOID",42,-2.4],["DMART","Avenue Supermarts Limited",3430.0,-1.04,-12,"AVOID",36,-2.9],["ASIANPAINT","Asian Paints Limited",2470.0,-1.79,-12,"AVOID",37,-2.9],["DIXON","Dixon Technologies (India) Ltd",12384.0,-0.29,-12,"AVOID",44,-2.6],["AUBANK","AU Small Finance Bank Limited",952.0,-0.18,-13,"AVOID",44,-3.1],["PNB","Punjab National Bank",142.49,-0.09,-13,"AVOID",40,-3.4],["SRF","SRF Ltd",2430.9,-2.33,-13,"AVOID",35,-3.4],["ITC","ITC Ltd",296.5,-2.44,-14,"AVOID",43,-3.4],["DLF","DLF Ltd",779.2,-1.32,-14,"AVOID",42,-3.5],["SBIN","State Bank of India",1092.0,0.02,-15,"AVOID",40,-3.9],["GAIL","Gail (India) Ltd",180.61,-1.14,-15,"AVOID",36,-3.9],["FEDERALBNK","Federal Bank Ltd",341.1,-0.12,-16,"AVOID",33,-4.4],["DRREDDY","Dr. Reddy's Laboratories Limited",1329.5,-1.15,-16,"AVOID",41,-4.5],["UBL","United Breweries Ltd",1219.7,-2.6,-16,"AVOID",36,-4.3],["DEVYANI","Devyani International Limited",120.19,-0.51,-17,"AVOID",42,-4.7],["CDSL","Central Depository Services (India) Ltd",1368.0,-0.86,-18,"AVOID",35,-5.1],["HCLTECH","HCL Technologies Ltd",1394.0,-2.18,-18,"AVOID",45,-5.1],["MARUTI","Maruti Suzuki India Ltd",13231.0,-1.63,-19,"AVOID",39,-5.6],["INDIGO","Interglobe Aviation Ltd",5300.0,-2.08,-19,"AVOID",36,-5.8],["TCS","Tata Consultancy Services Ltd",2474.9,-1.0,-21,"AVOID",43,-6.3],["UNIONBANK","Union Bank of India",196.44,-0.16,-21,"AVOID",39,-6.5],["CANBK","Canara Bank",123.74,-0.21,-21,"AVOID",36,-6.5],["TVSMOTOR","TVS Motor Company Limited",4240.0,-0.99,-22,"AVOID",41,-6.8],["WIPRO","Wipro Limited",182.13,-2.64,-23,"AVOID",32,-7.3],["AMBER","Amber Enterprises India Ltd",6342.0,-1.2,-23,"AVOID",34,-7.1],["VOLTAS","Voltas Ltd",1125.5,-4.4,-24,"AVOID",35,-7.4],["INFY","Infosys Limited",1083.5,-2.03,-26,"AVOID",35,-8.4],["DABUR","Dabur India Limited",380.3,-1.48,-28,"AVOID",30,-9.1],["BLUESTARCO","Blue Star Ltd",1615.0,-1.36,-28,"AVOID",30,-9.3],["HEROMOTOCO","Hero MotoCorp Ltd",5230.0,-0.38,-29,"AVOID",41,-9.7],["IREDA","Indian Renewable Energy Development Agency Ltd",115.05,-1.45,-29,"AVOID",35,-9.4],["BRITANNIA","Britannia Industries Ltd",4691.6,-1.13,-29,"AVOID",35,-9.5],["TECHM","Tech Mahindra Limited",890.7,-3.61,-30,"AVOID",45,-52.0],["GODREJPROP","Godrej Properties Ltd",1780.0,-1.91,-30,"AVOID",45,-11.2],["OFSS","Oracle Financial Services Software Ltd",9350.0,-3.67,-33,"AVOID",48,0.6],["SBILIFE","SBI Life Insurance Company Ltd",1739.5,-0.25,-39,"SELL",28,-5.6],["ADANIPORTS","Adani Ports and Special Economic Zone Ltd",1797.3,-1.46,-40,"SELL",10,-6.0],["JUBLFOOD","Jubilant Foodworks Ltd",412.45,-1.2,-42,"SELL",49,-3.0],["MUTHOOTFIN","Muthoot Finance Ltd",2472.0,0.91,-43,"SELL",48,-3.4],["BHARTIARTL","Bharti Airtel Ltd",1940.0,-2.51,-44,"SELL",27,-7.7],["IDFCFIRSTB","IDFC First Bank Ltd",80.13,-1.07,-44,"SELL",26,-7.6],["OBEROIRLTY","Oberoi Realty Limited",1760.0,-2.47,-44,"SELL",26,-7.6],["GMRAIRPORT","GMR Airports Ltd (India)",92.33,0.4,-47,"SELL",28,-8.8],["BPCL","Bharat Petroleum Corporation Limited",291.8,-0.6,-48,"SELL",49,-5.2],["CUMMINSIND","Cummins India Ltd",4219.7,-1.84,-48,"SELL",41,2.9],["PRESTIGE","Prestige Estates Projects Limited",1655.7,-1.29,-49,"SELL",29,-9.6],["RELIANCE","Reliance Industries Limited",1228.8,-0.5,-50,"SELL",9,-12.0],["GODREJCP","Godrej Consumer Products Ltd",847.0,-2.64,-50,"SELL",13,-10.6],["COLPAL","Colgate-Palmolive (India) Ltd",1598.2,-1.04,-50,"SELL",24,-11.2],["THERMAX","Thermax Limited",2677.7,-0.88,-55,"SELL",38,0.0],["CGPOWER","CG Power and Industrial Solutions Limited",777.9,-1.53,-56,"SELL",31,-0.5],["NATIONALUM","National Aluminium Co Ltd",291.7,-0.27,-58,"SELL",42,-1.1],["COALINDIA","Coal India Limited",383.0,0.16,-59,"SELL",44,-1.5],["TATAPOWER","Tata Power Company Ltd",316.9,-0.63,-60,"SELL",41,-2.0],["JSWENERGY","JSW Energy Ltd",475.1,-1.99,-60,"SELL",40,-2.1],["RVNL","Rail Vikas Nigam Ltd",183.5,-0.32,-60,"SELL",44,-1.9],["ONGC","Oil and Natural Gas Corporation Ltd",216.54,-0.62,-62,"SELL",37,-2.8],["KEI","KEI Industries Ltd",3522.4,-1.28,-63,"SELL",39,-3.4],["NMDC","NMDC Ltd",65.1,-0.52,-63,"SELL",34,-3.2],["TATASTEEL","Tata Steel Ltd",158.41,-0.57,-63,"SELL",40,-3.1],["POLYCAB","Polycab India Limited",7085.0,-0.84,-64,"SELL",38,-3.6],["TMPV","Tata Motors Passenger Vehicles Ltd",249.75,-1.28,-67,"SELL",39,-4.7],["CONCOR","Container Corporation of India Ltd",400.0,-0.25,-67,"SELL",33,-5.0],["IRFC","Indian Railway Finance Corp Ltd",77.04,0.38,-71,"SELL",30,-6.4],["VEDL","Vedanta Ltd",222.0,-0.36,-72,"SELL",31,-6.7],["BATAINDIA","Bata India Ltd",583.05,-0.2,-75,"SELL",33,-8.2],["SBICARD","SBI Cards and Payment Services Ltd",537.9,0.18,-76,"SELL",38,-8.2],["PAYTM","One 97 Communications Ltd",1611.0,-3.91,-77,"SELL",30,-8.9],["SHRIRAMFIN","Shriram Finance Limited",872.3,-0.23,-78,"SELL",37,-9.3],["MPHASIS","Mphasis Ltd",2267.0,-3.84,-79,"SELL",43,-9.7],["BANDHANBNK","Bandhan Bank Ltd",152.8,0.53,-80,"SELL",42,-9.8],["ASHOKLEY","Ashok Leyland Limited",140.51,-1.05,-80,"SELL",33,-10.0],["PAGEIND","Page Industries Limited",29500.0,-0.34,-86,"SELL",25,-4.4],["RECLTD","REC Limited",279.85,-0.9,-90,"SELL",28,-5.9],["IRCTC","Indian Railway Catering and Tourism Corporation Ltd",425.35,-1.14,-91,"SELL",28,-6.3],["IDEA","Vodafone Idea Ltd",10.83,-0.28,-92,"SELL",17,-6.6],["PFC","Power Finance Corporation Ltd",304.8,-0.05,-95,"SELL",26,-7.9],["SUPREMEIND","Supreme Industries Ltd",2891.9,-2.07,-96,"SELL",20,-8.5],["JIOFIN","Jio Financial Services Limited",203.1,-0.68,-100,"SELL",24,-10.5],["ADANIGREEN","Adani Green Energy Ltd",1072.2,1.68,-100,"SELL",19,-20.5],["SUZLON","Suzlon Energy Limited",31.0,-0.96,-100,"SELL",13,-14.6],["ABFRL","Aditya Birla Fashion and Retail Limited",32.97,-1.46,-100,"SELL",20,-15.2],["HAVELLS","Havells India Ltd",1017.7,-1.65,-100,"SELL",11,-13.8],["UPL","UPL Limited",484.1,-0.45,-100,"SELL",10,-14.3],["AMBUJACEM","Ambuja Cements Ltd",327.9,-0.64,-100,"SELL",21,-16.1],["SHREECEM","Shree Cement Ltd",21995.0,-1.28,-100,"SELL",16,-13.2],["ADANIENT","Adani Enterprises Limited",2286.8,1.19,-100,"SELL",8,-14.0],["ASTRAL","Astral Limited",1132.0,-3.06,-100,"SELL",24,-10.0],["SUNTV","Sun Tv Network Ltd",553.4,-0.98,-100,"SELL",18,-14.6]]; // [sym,name,price,chg%,score,signal,rsi,momentum%]
 var bySym={}; STOCKS.forEach(function(s){bySym[s[0]]=s});
-var prices={}; STOCKS.forEach(function(s){prices[s[0]]=s[2]});
+var prices={}; STOCKS.forEach(function(s){prices[s[0]]=s[2]});eqHistory=[START];
 var START=100000,cash=START,holdings={},journal=[],charges=0,day=0,seed=42;
 function rnd(){seed=(seed*1103515245+12345)%2147483648;return seed/2147483648}
 function inr(n){var neg=n<0;n=Math.abs(Math.round(n));var s=n.toLocaleString('en-IN');return (neg?'−₹':'₹')+s}
@@ -228,6 +256,7 @@ function render(){
  document.getElementById('hv').textContent=inr(h);
  document.getElementById('hvd').textContent=n+' position'+(n===1?'':'s')+' · max 5';
  document.getElementById('chg').textContent=inr(charges);
+ if(typeof drawEquity==='function'){drawEquity();drawAlloc()}
  document.getElementById('dayLbl').textContent='Day '+day+(day===0?' · 24 Dec 2026 close':' · simulated');
 }
 function buy(sym,why){
@@ -239,14 +268,14 @@ function buy(sym,why){
  var val=qty*price,ch=buyCharges(val);
  if(val+ch>cash){qty=Math.floor((cash-ch)/price);if(qty<1)return 'Not enough cash.';val=qty*price;ch=buyCharges(val)}
  cash-=val+ch;charges+=ch;holdings[sym]={qty:qty,avg:price};
- log('<b>BUY '+sym+'</b> '+qty+' × '+inr(price)+' · charges '+inr(ch)+' · '+why);
+ pushEquity();log('<b>BUY '+sym+'</b> '+qty+' × '+inr(price)+' · charges '+inr(ch)+' · '+why);
  render();return null;
 }
 function sellAll(sym,why){
  var p=holdings[sym];if(!p)return;
  var val=p.qty*prices[sym],ch=sellCharges(val),pl=val-ch-p.qty*p.avg;
  cash+=val-ch;charges+=ch;delete holdings[sym];
- log('<b>SELL '+sym+'</b> '+p.qty+' × '+inr(prices[sym])+' · charges '+inr(ch)+' · P&amp;L <span class="'+(pl>=0?'pos':'neg')+'">'+inr(pl)+'</span> · '+why);
+ pushEquity();log('<b>SELL '+sym+'</b> '+p.qty+' × '+inr(prices[sym])+' · charges '+inr(ch)+' · P&amp;L <span class="'+(pl>=0?'pos':'neg')+'">'+inr(pl)+'</span> · '+why);
  render();
 }
 document.getElementById('runAlgo').onclick=function(){
@@ -270,15 +299,100 @@ document.getElementById('nextDay').onclick=function(){
  Object.keys(holdings).forEach(function(k){var pc=(prices[k]/holdings[k].avg-1)*100;
   if(pc<=-5)sellAll(k,'Stop-loss −5% (simulated day '+day+')');
   else if(pc>=12)sellAll(k,'Take-profit +12% (simulated day '+day+')')});
- document.getElementById('msg').textContent='Simulated day '+day+': hypothetical random market move applied. Not a forecast — run it a few times and watch how charges and exits behave.';
- render();renderSignals();
+ pushEquity();document.getElementById('msg').textContent='Simulated day '+day+': hypothetical random market move applied. Not a forecast — run it a few times and watch how charges and exits behave.';
+ render();renderSignals();drawSignalCharts();
 };
-function reset(){START=+document.getElementById('capital').value;cash=START;holdings={};journal=[];charges=0;day=0;seed=42;
- STOCKS.forEach(function(s){prices[s[0]]=s[2]});
+function reset(){eqHistory=[];START=+document.getElementById('capital').value;cash=START;holdings={};journal=[];charges=0;day=0;seed=42;
+ STOCKS.forEach(function(s){prices[s[0]]=s[2]});eqHistory=[START];
  document.getElementById('msg').textContent='Reset to '+inr(START)+' virtual capital at 24 Dec 2026 close prices.';
  render();renderJournal();renderSignals();}
 document.getElementById('reset').onclick=reset;
 document.getElementById('capital').onchange=reset;
+
+
+var SECTORS={};
+[['Pharma & Healthcare','DIVISLAB FORTIS CIPLA MANKIND APOLLOHOSP ALKEM TORNTPHARM MAXHEALTH SUNPHARMA BIOCON ZYDUSLIFE LUPIN DRREDDY'],
+['Banks & Finance','BANKBARODA RBLBANK BSE POLICYBZR INDUSINDBK YESBANK HDFCBANK LICI HDFCLIFE BAJFINANCE BAJAJFINSV HDFCAMC CHOLAFIN ICICIBANK KOTAKBANK AXISBANK AUBANK PNB SBIN FEDERALBNK CDSL SBILIFE MUTHOOTFIN IDFCFIRSTB UNIONBANK CANBK ANGELONE MCX SBICARD PAYTM SHRIRAMFIN BANDHANBNK RECLTD PFC IRFC JIOFIN'],
+['Capital Goods & Defence','ABB BHEL SIEMENS LT HAL BEL CUMMINSIND THERMAX CGPOWER KEI POLYCAB HAVELLS VOLTAS BLUESTARCO AMBER CROMPTON DIXON KAYNES'],
+['Energy & Utilities','PETRONET HINDPETRO IOC POWERGRID NHPC NTPC GAIL BPCL ONGC COALINDIA TATAPOWER JSWENERGY IREDA ADANIGREEN SUZLON RELIANCE'],
+['Auto','APOLLOTYRE EICHERMOT BAJAJ-AUTO M&M MARUTI TVSMOTOR HEROMOTOCO TMPV ASHOKLEY MOTHERSON MRF'],
+['Consumer & Internet','TITAN NYKAA MARICO TATACONSUM NESTLEIND HINDUNILVR TRENT DMART ASIANPAINT ITC VBL UBL DABUR BRITANNIA GODREJCP COLPAL BATAINDIA PAGEIND ABFRL DEVYANI JUBLFOOD PVRINOX INDHOTEL PHOENIXLTD ETERNAL SWIGGY NAUKRI SUNTV'],
+['IT','COFORGE PERSISTENT HCLTECH TCS WIPRO INFY TECHM OFSS MPHASIS'],
+['Metals & Materials','HINDALCO JSWSTEEL JINDALSTEL HINDZINC TATASTEEL NATIONALUM VEDL NMDC GRASIM ULTRACEMCO AMBUJACEM SHREECEM PIDILITIND SRF DEEPAKNTR ASTRAL SUPREMEIND UPL'],
+['Realty, Infra & Transport','DLF GODREJPROP OBEROIRLTY PRESTIGE CONCOR IRCTC GMRAIRPORT ADANIPORTS ADANIENT INDIGO RVNL'],
+['Telecom','BHARTIARTL IDEA']
+].forEach(function(g){g[1].split(' ').forEach(function(sym){SECTORS[sym]=g[0]})});
+var PALETTE=['#0b6e4f','#2563eb','#d9a400','#9333ea','#e07a5f','#0891b2','#b3261e','#65a30d','#db2777','#64748b'];
+var eqHistory=[START];
+function pushEquity(){eqHistory.push(Math.round(equity()))}
+function drawEquity(){
+ var el=document.getElementById('eqChart');if(!el)return;
+ var W=640,H=220,pad=14,data=eqHistory;
+ var mn=Math.min.apply(null,data.concat([START])),mx=Math.max.apply(null,data.concat([START]));
+ if(mx-mn<START*0.004){mx+=START*0.002;mn-=START*0.002}
+ function X(i){return pad+(W-2*pad)*(data.length<2?0:i/(data.length-1))}
+ function Y(v){return H-pad-(H-2*pad)*((v-mn)/(mx-mn))}
+ var pts=data.map(function(v,i){return X(i).toFixed(1)+','+Y(v).toFixed(1)}).join(' ');
+ var last=data[data.length-1],col=last>=START?'var(--acc)':'var(--red)';
+ el.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Equity curve">'
+ +'<line x1="'+pad+'" x2="'+(W-pad)+'" y1="'+Y(START)+'" y2="'+Y(START)+'" stroke="var(--mut)" stroke-dasharray="4 4" stroke-width="1"/>'
+ +(data.length>1?'<polyline points="'+pts+'" fill="none" stroke="'+col+'" stroke-width="2.5" stroke-linejoin="round"/>':'')
+ +'<circle cx="'+X(data.length-1)+'" cy="'+Y(last)+'" r="4" fill="'+col+'"/></svg>';
+ document.getElementById('eqLegend').innerHTML='<span>Start '+inr(START)+' (dashed)</span><span>Now <b>'+inr(last)+'</b></span><span>High '+inr(mx)+'</span><span>Low '+inr(mn)+'</span><span>'+data.length+' point'+(data.length===1?'':'s')+' — updates on every trade &amp; simulated day</span>';
+}
+function drawAlloc(){
+ var el=document.getElementById('allocChart');if(!el)return;
+ var bySec={},total=0;
+ for(var k in holdings){var sec=SECTORS[k]||'Other',v=holdings[k].qty*prices[k];bySec[sec]=(bySec[sec]||0)+v;total+=v}
+ var parts=Object.keys(bySec).map(function(k){return [k,bySec[k]]}).sort(function(a,b){return b[1]-a[1]});
+ if(cash>0){parts.push(['Cash',cash]);total+=cash}
+ var cx=110,cy=110,r=86,ir=52,a0=-Math.PI/2,svg='';
+ parts.forEach(function(p,i){var frac=total?p[1]/total:0,a1=a0+frac*Math.PI*2;
+  var large=frac>0.5?1:0,c=p[0]==='Cash'?'#94a3b8':PALETTE[i%PALETTE.length];
+  if(frac>=0.999){svg+='<circle cx="'+cx+'" cy="'+cy+'" r="'+r+'" fill="'+c+'"/><circle cx="'+cx+'" cy="'+cy+'" r="'+ir+'" fill="var(--panel)"/>'}
+  else if(frac>0){svg+='<path d="M '+(cx+r*Math.cos(a0)).toFixed(1)+' '+(cy+r*Math.sin(a0)).toFixed(1)+' A '+r+' '+r+' 0 '+large+' 1 '+(cx+r*Math.cos(a1)).toFixed(1)+' '+(cy+r*Math.sin(a1)).toFixed(1)+' L '+(cx+ir*Math.cos(a1)).toFixed(1)+' '+(cy+ir*Math.sin(a1)).toFixed(1)+' A '+ir+' '+ir+' 0 '+large+' 0 '+(cx+ir*Math.cos(a0)).toFixed(1)+' '+(cy+ir*Math.sin(a0)).toFixed(1)+' Z" fill="'+c+'"/>'}
+  p.push(c);a0=a1});
+ el.innerHTML='<svg viewBox="0 0 220 220" style="max-width:230px;margin:0 auto" role="img" aria-label="Sector allocation donut">'+svg
+ +'<text x="110" y="106" text-anchor="middle" font-size="15" font-weight="700" fill="var(--ink)">'+inr(total)+'</text>'
+ +'<text x="110" y="126" text-anchor="middle" font-size="11" fill="var(--mut)">total equity</text></svg>';
+ document.getElementById('allocLegend').innerHTML=parts.map(function(p){
+  return '<span><b style="color:'+p[2]+'">●</b> '+p[0]+' '+(total?(p[1]/total*100).toFixed(0):0)+'%</span>'}).join('');
+}
+function spark(s){
+ var p20=s[2]/(1+s[7]/100),p1=s[2]/(1+s[3]/100),vals=[p20,p1,prices[s[0]]];
+ var mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals),rng=(mx-mn)||1;
+ var pts=vals.map(function(v,i){return (2+i*26)+','+(22-((v-mn)/rng)*18).toFixed(1)}).join(' ');
+ var col=vals[2]>=vals[0]?'var(--acc)':'var(--red)';
+ return '<svg width="56" height="26" viewBox="0 0 56 26" aria-label="Trend 20 days ago to today"><polyline points="'+pts+'" fill="none" stroke="'+col+'" stroke-width="2" stroke-linejoin="round"/><circle cx="54" cy="'+(22-((vals[2]-mn)/rng)*18).toFixed(1)+'" r="2.4" fill="'+col+'"/></svg>';
+}
+function showStock(sym){
+ var s=bySym[sym],el=document.getElementById('stockDetail');if(!s||!el)return;
+ var p20=s[2]/(1+s[7]/100),p1=s[2]/(1+s[3]/100),vals=[p20,p1,prices[sym]];
+ var mn=Math.min.apply(null,vals),mx=Math.max.apply(null,vals),rng=(mx-mn)||1,W=640,H=190,pad=34;
+ function X(i){return pad+(W-2*pad)*i/2} function Y(v){return H-36-(H-70)*((v-mn)/rng)}
+ var pts=vals.map(function(v,i){return X(i)+','+Y(v).toFixed(1)}).join(' ');
+ var labels=['20 sessions ago','Previous close','24 Dec close'+(day?' (sim day '+day+')':'')];
+ var dots=vals.map(function(v,i){return '<circle cx="'+X(i)+'" cy="'+Y(v).toFixed(1)+'" r="4.5" fill="var(--acc)"/>'
+  +'<text x="'+X(i)+'" y="'+(Y(v)-12).toFixed(1)+'" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">₹'+v.toLocaleString('en-IN',{maximumFractionDigits:2})+'</text>'
+  +'<text x="'+X(i)+'" y="'+(H-12)+'" text-anchor="middle" font-size="12" fill="var(--mut)">'+labels[i]+'</text>'}).join('');
+ el.style.display='block';
+ el.innerHTML='<div class="row" style="justify-content:space-between"><div><span class="sym" style="font-size:17px">'+sym+'</span> <span class="pill p-'+s[5]+'">'+s[5]+'</span><div class="nm">'+s[1]+' · '+(SECTORS[sym]||'Other')+'</div></div>'
+ +'<button class="btn ghost small" onclick="manualBuy(\''+sym+'\')">Paper Buy</button></div>'
+ +'<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Price chart for '+sym+'"><polyline points="'+pts+'" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>'+dots+'</svg>'
+ +'<div class="legend2"><span>Score <b>'+s[4]+'</b> / 100</span><span>RSI <b>'+s[6]+'</b></span><span>Day <b class="'+(s[3]>=0?'pos':'neg')+'">'+(s[3]>=0?'+':'')+s[3].toFixed(2)+'%</b></span><span>20-day momentum <b class="'+(s[7]>=0?'pos':'neg')+'">'+(s[7]>=0?'+':'')+s[7].toFixed(1)+'%</b></span><span>Chart uses 3 real points (derived from momentum &amp; day change) — no invented daily prices.</span></div>';
+ el.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function drawSignalCharts(){
+ var top=STOCKS.filter(function(s){return s[5]==='BUY'}).slice(0,10);
+ document.getElementById('topBuy').innerHTML=top.map(function(s){
+  return '<div class="bar-row"><button class="symbtn" onclick="showStock(\''+s[0]+'\')">'+s[0]+'</button><div class="bar-track"><div class="bar-fill" style="width:'+Math.max(0,s[4])+'%"></div></div><span class="mono">'+s[4]+'</span></div>'}).join('');
+ var bySec={};STOCKS.forEach(function(s){if(s[5]==='BUY'){var k=SECTORS[s[0]]||'Other';bySec[k]=(bySec[k]||0)+1}});
+ var parts=Object.keys(bySec).map(function(k){return [k,bySec[k]]}).sort(function(a,b){return b[1]-a[1]});
+ var mx=parts.length?parts[0][1]:1;
+ document.getElementById('sectorBuy').innerHTML=parts.map(function(p,i){
+  return '<div class="bar-row" style="grid-template-columns:150px 1fr 30px"><span>'+p[0]+'</span><div class="bar-track"><div class="bar-fill" style="width:'+(p[1]/mx*100)+'%;background:'+PALETTE[i%PALETTE.length]+'"></div></div><span class="mono">'+p[1]+'</span></div>'}).join('')
+  +'<div class="legend2"><span>Count of BUY signals per sector — where strength is concentrated. Sector cap (max 2 positions) still applies.</span></div>';
+}
 
 // signals
 var counts={BUY:0,WATCH:0,HOLD:0,AVOID:0,SELL:0};
@@ -295,7 +409,7 @@ function renderSignals(){
   if(q&&(s[0].toLowerCase().indexOf(q)<0&&s[1].toLowerCase().indexOf(q)<0))return;
   shown++;
   var sc=s[4],w=Math.abs(sc)/2,left=sc>=0?50:50-w;
-  rows+='<tr><td><span class="sym">'+s[0]+'</span><div class="nm">'+s[1]+'</div></td>'+
+  rows+='<tr><td><button class="symbtn" onclick="showStock(\''+s[0]+'\')">'+s[0]+'</button><div class="nm">'+s[1]+'</div></td><td>'+spark(s)+'</td>'+
   '<td class="mono">'+prices[s[0]].toLocaleString('en-IN',{maximumFractionDigits:2})+'</td>'+
   '<td class="mono hideS '+(s[3]>=0?'pos':'neg')+'">'+(s[3]>=0?'+':'')+s[3].toFixed(2)+'%</td>'+
   '<td><span class="pill p-'+s[5]+'">'+s[5]+'</span></td>'+
@@ -318,7 +432,7 @@ document.querySelectorAll('nav.tabs button').forEach(function(b){b.onclick=funct
  document.querySelectorAll('section').forEach(function(x){x.classList.remove('on')});
  b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on');
  window.scrollTo(0,0);}});
-render();renderSignals();
+render();renderSignals();drawSignalCharts();
 </script>
 </body>
 </html>
