@@ -275,6 +275,31 @@ but remember the comparison itself is hindsight.
 **When do we go real-money?** Only after the SEBI gate above passes in
 full. Paper profit first, consistently, for months.
 
+## Daily paper P&L record
+
+Paper trading only — virtual capital, no real money, no broker connected,
+no profit guarantee. Prices are real NSE closing prices from a delayed
+feed, fetched after market close on the date shown; simulated charges are
+included. The ₹1,00,000 row is the actual paper portfolio. The ₹10,000 row
+is the same portfolio scaled pro-rata (1/10) for comparison; a real
+₹10,000 whole-share portfolio would differ because some shares cost more
+than a 20% position budget. "Invested" is the cost of open holdings;
+the rest is cash. Cumulative P&L is measured from the ₹1,00,000 /
+₹10,000 starting capital.
+
+| Date (close) | Capital | Invested | Current value | P&L | P&L % | Cumulative P&L |
+|---|---:|---:|---:|---:|---:|---:|
+| 2026-12-24 | ₹10,000 | ₹6,506.83 | ₹9,917.37 | -₹82.63 | -0.83% | -₹82.63 |
+| 2026-12-24 | ₹1,00,000 | ₹65,068.31 | ₹99,173.67 | -₹826.33 | -0.83% | -₹826.33 |
+| 2026-12-28 | ₹10,000 | ₹6,506.83 | ₹9,957.19 | -₹42.81 | -0.43% | -₹42.81 |
+| 2026-12-28 | ₹1,00,000 | ₹65,068.31 | ₹99,571.86 | -₹428.14 | -0.43% | -₹428.14 |
+
+Holdings on 2026-12-28 (paper): HAL 2 @ ₹5,645.00, Swiggy 67 @ ₹211.00,
+Fortis 15 @ ₹918.00, BHEL 30 @ ₹453.40, BSE 3 @ ₹4,222.50.
+Cash ₹34,105.36. Auto-trading OFF — no new paper trades on 2026-12-28;
+the day's improvement (+₹398.19) came from price movement on existing
+holdings. Past paper results do not guarantee future returns.
+
 ## Disclaimer
 
 Educational paper-trading project. Nothing here is investment advice or a
