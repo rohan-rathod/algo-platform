@@ -73,6 +73,36 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 .legend2{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12.5px;color:var(--mut);margin-top:8px}
 .symbtn{background:none;border:0;font:inherit;font-weight:700;color:var(--ink);cursor:pointer;padding:2px 0;text-align:left}
 @media(max-width:640px){.hideS{display:none}td,th{padding:8px 5px}.stat .v{font-size:20px}}
+.official{background:var(--nav);color:var(--navink);border-color:var(--nav)}
+.official h2{color:#fff;margin-top:0}
+.official p{color:#a9bfce;line-height:1.55;margin:6px 0 14px;max-width:760px}
+.official .stat{background:rgba(255,255,255,.06);border-color:#33506a}
+.official .stat .k{color:#a9bfce}.official .stat .d{color:#cfe2ee}
+.official .pos{color:#3ecf9a}.official .neg{color:#ff8a80}
+.progress{height:10px;background:#33506a;border-radius:5px;overflow:hidden;margin:14px 0 6px}
+.progress i{display:block;height:100%;background:#3ecf9a;border-radius:5px}
+.progress-lbl{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;color:#a9bfce}
+.ledger td{font-size:13.5px}
+.contrib{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.contrib:last-child{border-bottom:0}
+.daybar{display:grid;grid-template-columns:118px 1fr 92px;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.daybar:last-child{border-bottom:0}
+.daytrack{position:relative;height:18px;background:var(--bg);border-radius:5px}
+.daytrack:before{content:"";position:absolute;left:50%;top:0;bottom:0;width:1px;background:var(--mut);opacity:.55}
+.dayfill{position:absolute;top:3px;bottom:3px;border-radius:4px}
+.dayfill.posb{background:var(--acc)}.dayfill.negb{background:var(--red)}.dayfill.openb{background:var(--mut)}
+@media(max-width:640px){.daybar{grid-template-columns:82px 1fr 78px;gap:7px;font-size:12.5px}}
+.record{margin-bottom:22px}
+.record h2{margin-top:0}
+.record h3{font-size:15px;margin:20px 0 8px}
+.record p{line-height:1.6;color:var(--mut);margin:8px 0}
+.record .facts{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0 4px}
+.record .fact{font-size:12.5px;font-weight:600;padding:6px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line)}
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--line);border-radius:12px}
+.tablewrap table{min-width:700px}
+.tablewrap th,.tablewrap td{white-space:nowrap}
+.tablewrap th:not(:first-child),.tablewrap td:not(:first-child){text-align:right}
+.record .small{font-size:13px}
 </style>
 </head>
 <body>
@@ -81,6 +111,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <p class="sub">Paper-trading demo for Indian (NSE) stocks. Virtual money, real rules, honest results — test whether a strategy works before risking a rupee.</p>
 <div class="badges">
 <span class="badge warn">Paper trading only — no real money</span>
+<span class="badge">30-day paper record · Day 1 · no reset</span>
 <span class="badge">Snapshot: 28 Dec 2026 close</span>
 <span class="badge">162 liquid NSE stocks</span>
 <span class="badge">No profit guaranteed</span>
@@ -88,6 +119,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 </div></header>
 <nav class="tabs"><div class="wrap" role="tablist">
 <button class="on" data-t="desk">Algo Desk</button>
+<button data-t="daywise">Day-wise P&amp;L</button>
 <button data-t="signals">Signals</button>
 <button data-t="results">Honest Results</button>
 <button data-t="risk">Risk</button>
@@ -96,6 +128,28 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <main class="wrap">
 
 <section id="desk" class="on">
+<div class="card official">
+<h2>30-day paper record — this money does not reset</h2>
+<p>Fixed baseline: <b style="color:#fff">₹10,000 and ₹1,00,000</b>. The record started on <b style="color:#fff">28 Dec 2026</b> and runs for 30 days to <b style="color:#fff">26 Jan 2027</b>, so at the end we can see exactly what ₹10,000 / ₹1,00,000 became in one month. Opening or closing this page does not reset it; a new row is added after each market close, and weekends/holidays simply carry the last close.</p>
+<div class="grid" id="officialCards"></div>
+<div class="progress" role="progressbar" aria-label="30-day record progress" aria-valuemin="0" aria-valuemax="30" aria-valuenow="1" id="officialProgress"><i style="width:3.3%"></i></div>
+<div class="progress-lbl"><span id="officialProgressLbl">Day 1 of 30 recorded</span><span>Final comparison: 26 Jan 2027 vs the fixed baseline</span></div>
+</div>
+
+<h2>Daily record (append-only)</h2>
+<div class="card" style="padding:4px 12px"><table class="ledger">
+<thead><tr><th>Date</th><th>₹10,000 track</th><th>₹1,00,000 track</th><th class="hideS">Day change (₹1L)</th></tr></thead>
+<tbody id="officialLedger"></tbody></table></div>
+<p class="lead" style="font-size:13px">The ₹10,000 track is the same portfolio scaled to one-tenth, so both tracks show the same %. A separate real ₹10,000 account would do slightly worse because fixed charges (like the ₹15.34 DP fee per scrip on sells) weigh more on small capital.</p>
+<p><button class="btn ghost small" onclick="document.querySelector('[data-t=&quot;daywise&quot;]').click()">See day-wise profit / loss →</button></p>
+
+<div class="charts">
+<div class="card chartbox"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Official record — ₹1,00,000 track</div><div id="officialChart"></div><div class="legend2"><span>Dashed line = fixed ₹1,00,000 baseline. The line only moves when a new market-close row is added — never by resetting.</span></div></div>
+<div class="card"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Official holdings — 28 Dec contribution</div><div id="officialHoldings" style="margin-top:6px"></div><div class="legend2"><span>Each holding's share of the +₹398 recovery on 28 Dec (₹1,00,000 track). Paper money only.</span></div></div>
+</div>
+
+<h2>Practice simulator (separate)</h2>
+<p class="lead">Everything below is a hands-on practice simulator. Resetting it, changing its capital, or simulating days <b>does not touch the official 30-day record above</b>.</p>
 <div class="grid">
 <div class="card stat"><div class="k">Paper equity</div><div class="v mono" id="eq">₹1,00,000</div><div class="d" id="eqd">Virtual capital</div></div>
 <div class="card stat"><div class="k">Cash</div><div class="v mono" id="cash">₹1,00,000</div><div class="d">Ready to deploy</div></div>
@@ -103,28 +157,47 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <div class="card stat"><div class="k">Charges paid</div><div class="v mono" id="chg">₹0</div><div class="d">STT, stamp, DP, fees</div></div>
 </div>
 
-<h2>Charts</h2>
+<h2>Practice charts</h2>
 <div class="charts">
-<div class="card chartbox"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Equity curve (this session)</div><div id="eqChart"></div><div class="legend2" id="eqLegend"></div></div>
+<div class="card chartbox"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Practice equity curve (this session)</div><div id="eqChart"></div><div class="legend2" id="eqLegend"></div></div>
 <div class="card chartbox"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Allocation by sector</div><div id="allocChart"></div><div class="legend2" id="allocLegend"></div></div>
 </div>
 
-<h2>Run the algo</h2>
+<h2>Run the practice algo</h2>
 <p class="lead">One click buys the strongest BUY signals (max 5 positions, ~20% each) at snapshot prices, with realistic Indian delivery charges. Then use <b>Simulate next day</b> to see a hypothetical market move — it is a random scenario for learning, <b>not a forecast</b>.</p>
 <div class="row">
 <button class="btn" id="runAlgo">▶ Run algo now (paper)</button>
 <button class="btn ghost" id="nextDay">Simulate next day</button>
-<label>Capital <select id="capital"><option value="1000">₹1,000</option><option value="10000">₹10,000</option><option value="100000" selected>₹1,00,000</option><option value="500000">₹5,00,000</option></select></label>
-<button class="btn ghost" id="reset">Reset</button>
+<label>Practice capital <select id="capital"><option value="1000">₹1,000</option><option value="10000">₹10,000</option><option value="100000" selected>₹1,00,000</option><option value="500000">₹5,00,000</option></select></label>
+<button class="btn ghost" id="reset">Reset practice only</button>
 <span class="mono" id="dayLbl" style="color:var(--mut);font-size:13px">Day 0 · 28 Dec 2026 close</span>
 </div>
 <p class="lead" id="msg" aria-live="polite"></p>
 
-<h2>Your holdings</h2>
+<h2>Practice holdings</h2>
 <div class="card" style="padding:4px 12px"><div id="holdings"><div class="empty">No positions yet. Run the algo, or paper-buy from the Signals tab.</div></div></div>
 
-<h2>Journal</h2>
+<h2>Practice journal</h2>
 <div class="card journal" id="journal"><div class="empty">Every paper trade and its reason will appear here.</div></div>
+</section>
+
+<section id="daywise">
+<h2>Day-wise profit / loss</h2>
+<p class="lead">Har din ka alag hisaab — each row below is <b>that one day's</b> profit or loss only, for both the ₹10,000 and ₹1,00,000 paper tracks, plus the running total against the fixed starting capital. This is the same official 30-day record as the Algo Desk: it never resets, and a new row is added after each market close (weekends/holidays carry the last close, a ₹0 day).</p>
+<div class="grid" id="daywiseCards"></div>
+
+<h2>Day by day (₹1,00,000 track)</h2>
+<div class="card" style="padding:8px 16px">
+<div id="daywiseBars"></div>
+<div class="legend2"><span>Green bar right = profit that day · red bar left = loss that day · grey = opening position carried into the record (not a single day). Centre line = ₹0.</span></div>
+</div>
+
+<h2>Day-wise table</h2>
+<div class="card" style="padding:4px 12px"><table class="ledger">
+<thead><tr><th>Date</th><th>Day P&amp;L · ₹1,00,000</th><th>Day P&amp;L · ₹10,000</th><th>Total P&amp;L</th><th class="hideS">Portfolio value</th></tr></thead>
+<tbody id="daywiseTable"></tbody></table></div>
+<p class="lead" style="font-size:13px" id="daywiseNote"></p>
+<div class="note"><b>Paper money only.</b> Day-wise profit/loss here is virtual — no real money is invested, and a few good or bad days do not prove the strategy works. The honest test is the full 30-day result against the fixed ₹10,000 / ₹1,00,000 baseline on 26 Jan 2027.</div>
 </section>
 
 <section id="signals">
@@ -150,6 +223,42 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 </section>
 
 <section id="results">
+<div class="card record">
+<h2>Official 30-day paper record — day-wise P&amp;L</h2>
+<div class="facts">
+<span class="fact">Day 2 of 30</span>
+<span class="fact">Started 2026-12-24</span>
+<span class="fact">Auto-trading: OFF</span>
+<span class="fact">Paper trading only</span>
+</div>
+<p>Running 30-trading-day paper record, updated after NSE close each trading day. Started 2026-12-24; 2026-12-28 is day 2 of 30 (25–27 Dec were a holiday/weekend, so no rows). Once 30 trading days are recorded, the table keeps the latest 30 trading days. Two days is far too short to judge the strategy.</p>
+<p>Paper trading only, virtual capital, no real money, no broker connected, no profit guarantee. Prices are real NSE closing prices from a delayed feed, fetched after market close on the date shown. Simulated charges are included in every value.</p>
+<p>The ₹1,00,000 row is the actual paper portfolio; the ₹10,000 row is the same portfolio scaled pro-rata (1/10) for comparison — a real ₹10,000 whole-share portfolio would differ. Invested = cost of open holdings; the remainder is cash.</p>
+<p>Auto-trading is OFF; no new paper trades on 2026-12-28, the day's improvement of <span class="pos"><b>+₹398.19</b></span> on ₹1,00,000 came from price movement on existing holdings. Cash on 2026-12-28: <b>₹34,105.36</b>. Realised P&amp;L so far: <span class="neg"><b>-₹374.12</b></span>.</p>
+
+<h3>Day-wise P&amp;L</h3>
+<div class="tablewrap" tabindex="0" aria-label="Day-wise profit and loss table, scrollable horizontally on small screens"><table class="ledger">
+<thead><tr><th>Date (close)</th><th>Capital</th><th>Invested</th><th>Current value</th><th>P&amp;L</th><th>P&amp;L %</th><th>Cumulative P&amp;L</th></tr></thead>
+<tbody>
+<tr><td class="mono">2026-12-24</td><td class="mono">₹10,000</td><td class="mono">₹6,506.83</td><td class="mono">₹9,917.37</td><td class="mono neg">-₹82.63</td><td class="mono neg">-0.83%</td><td class="mono neg">-₹82.63</td></tr>
+<tr><td class="mono">2026-12-24</td><td class="mono">₹1,00,000</td><td class="mono">₹65,068.31</td><td class="mono">₹99,173.67</td><td class="mono neg">-₹826.33</td><td class="mono neg">-0.83%</td><td class="mono neg">-₹826.33</td></tr>
+<tr><td class="mono">2026-12-28</td><td class="mono">₹10,000</td><td class="mono">₹6,506.83</td><td class="mono">₹9,957.19</td><td class="mono neg">-₹42.81</td><td class="mono neg">-0.43%</td><td class="mono neg">-₹42.81</td></tr>
+<tr><td class="mono">2026-12-28</td><td class="mono">₹1,00,000</td><td class="mono">₹65,068.31</td><td class="mono">₹99,571.86</td><td class="mono neg">-₹428.14</td><td class="mono neg">-0.43%</td><td class="mono neg">-₹428.14</td></tr>
+</tbody></table></div>
+
+<h3>Holdings at 2026-12-28 close</h3>
+<div class="tablewrap" tabindex="0" aria-label="Holdings at 28 December 2026 close table, scrollable horizontally on small screens"><table class="ledger">
+<thead><tr><th>Stock</th><th>Qty</th><th>Avg buy</th><th>28 Dec close</th><th>Value</th><th>P&amp;L</th><th>P&amp;L %</th></tr></thead>
+<tbody>
+<tr><td class="sym">HAL</td><td class="mono">2</td><td class="mono">₹5,678.00</td><td class="mono">₹5,645.00</td><td class="mono">₹11,290.00</td><td class="mono neg">-₹66.00</td><td class="mono neg">-0.58%</td></tr>
+<tr><td class="sym">Swiggy</td><td class="mono">67</td><td class="mono">₹205.93</td><td class="mono">₹211.00</td><td class="mono">₹14,137.00</td><td class="mono pos">+₹339.69</td><td class="mono pos">+2.46%</td></tr>
+<tr><td class="sym">Fortis</td><td class="mono">15</td><td class="mono">₹907.60</td><td class="mono">₹918.00</td><td class="mono">₹13,770.00</td><td class="mono pos">+₹156.00</td><td class="mono pos">+1.15%</td></tr>
+<tr><td class="sym">BHEL</td><td class="mono">30</td><td class="mono">₹451.60</td><td class="mono">₹453.40</td><td class="mono">₹13,602.00</td><td class="mono pos">+₹54.00</td><td class="mono pos">+0.40%</td></tr>
+<tr><td class="sym">BSE</td><td class="mono">3</td><td class="mono">₹4,251.00</td><td class="mono">₹4,222.50</td><td class="mono">₹12,667.50</td><td class="mono neg">-₹85.50</td><td class="mono neg">-0.67%</td></tr>
+</tbody></table></div>
+<p class="small">On a phone, swipe each table sideways to see all columns.</p>
+</div>
+
 <h2>Honest results so far</h2>
 <p class="lead">Walk-forward tests on the full platform, ₹1,00,000, all charges and slippage included, decisions made only with data available at each close (no lookahead). Read them the honest way: one good month is not proof.</p>
 <div class="grid">
@@ -198,12 +307,14 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <section id="guide">
 <h2>How to use this demo</h2>
 <ol class="tight">
-<li><b>Algo Desk</b> — you start with ₹1,00,000 virtual capital (change it with the Capital selector). Press <b>▶ Run algo now (paper)</b> to buy the strongest signals, or buy manually from Signals.</li>
+<li><b>Algo Desk — official record first.</b> The top panel is the fixed 30-day paper record (₹10,000 / ₹1,00,000 baseline, 28 Dec 2026 → 26 Jan 2027). It never resets; one row is added after each market close so the one-month result is always comparable to the starting capital.</li>
+<li><b>Day-wise P&amp;L</b> — a separate section showing each day's profit or loss on its own (₹10,000 and ₹1,00,000 tracks), profit/loss day counts, best/worst day, a day-by-day bar chart, and the running total against the fixed baseline.</li>
+<li><b>Practice simulator</b> — below the official record, a separate hands-on simulator starting at ₹1,00,000 virtual capital (change it with the Practice capital selector). Press <b>▶ Run algo now (paper)</b> to buy the strongest signals, or buy manually from Signals.</li>
 <li><b>Simulate next day</b> — applies a hypothetical random market move so you can watch P&amp;L, stop-loss (−5%) and take-profit (+12%) exits work. It is a learning scenario, never a prediction.</li>
 <li><b>Signals</b> — all 162 stocks with price from the 28 Dec 2026 close and signal/score from daily history through 24 Dec. Search, filter, paper-buy any of them.</li>
 <li><b>Honest Results</b> — the real walk-forward test numbers, losses included.</li>
 <li><b>Risk</b> — the limits that protect the paper portfolio, and the gate before real money.</li>
-<li><b>Reset</b> — start over any time. Nothing is saved; closing the page clears your demo portfolio.</li>
+<li><b>Reset practice only</b> — restarts the practice simulator. It never resets the official 30-day record; closing the page also leaves the official record exactly as it was.</li>
 </ol>
 <h2>Real market prices — what it would take</h2>
 <p class="lead">This website is a static page: it cannot fetch live prices, and it must never hold broker API keys (anyone viewing the page could steal them). Trading on real market prices needs a different setup:</p>
@@ -216,6 +327,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 </ol>
 <h2>FAQ</h2>
 <ul class="tight">
+<li><b>Does the paper money reset?</b> The official 30-day record does not — its ₹10,000 / ₹1,00,000 baseline is fixed and each market close appends a row, ending 26 Jan 2027. Only the separate practice simulator below it can be reset.</li>
 <li><b>Is this real-time?</b> No. Snapshot of the 28 Dec 2026 close (scores through 24 Dec daily history); the full platform uses delayed daily data and decides after market close. Unsuitable for intraday/scalping.</li>
 <li><b>When does it buy and sell?</b> Automatically when you press Run algo (exits first, then strongest entries within risk limits), or manually with Paper Buy / Sell. In the full platform, an after-close auto-run exists but is OFF by default.</li>
 <li><b>Why doesn't equity move on weekends?</b> Market is closed; prices stay at the last close. That is expected, not a bug.</li>
@@ -225,7 +337,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <div class="note">Educational paper-trading project. Nothing here is investment advice or a promise of profit. Past backtest and paper results do not guarantee future returns. Investments in securities markets are subject to market risks; read all related documents carefully.</div>
 </section>
 </main>
-<footer class="wrap">Algo Platform — paper-trading demo · Snapshot data: 28 Dec 2026 NSE close prices (fetched 4:25 pm IST), scores/RSI/momentum through 24 Dec 2026 daily history, 162 liquid stocks · Charges modelled on the NSE delivery stack (Dec 2026 rates) · Simulated “next day” moves are hypothetical and not forecasts.</footer>
+<footer class="wrap">Algo Platform — paper-trading demo · Official 30-day paper record (₹10,000 / ₹1,00,000 fixed baseline, 28 Dec 2026 → 26 Jan 2027) never resets; one row is added after each market close · Snapshot data: 28 Dec 2026 NSE close prices (fetched 4:25 pm IST), scores/RSI/momentum through 24 Dec 2026 daily history, 162 liquid stocks · Charges modelled on the NSE delivery stack (Dec 2026 rates) · Simulated “next day” moves are hypothetical and not forecasts.</footer>
 
 <script>
 var STOCKS=[["HAL","Hindustan Aeronautics Ltd",5645,-0.58,71,"BUY",66,15.7],["SWIGGY","Swiggy Limited",211,2.46,68,"BUY",65,12.6],["FORTIS","Fortis Healthcare Ltd",918,1.15,65,"BUY",65,9.9],["BHEL","Bharat Heavy Electricals Ltd",453.4,0.4,63,"BUY",61,7.8],["BSE","BSE Ltd",4222.5,-0.67,62,"BUY",57,6.5],["CIPLA","Cipla Ltd",1538.9,0.15,61,"BUY",60,6.0],["SIEMENS","Siemens Ltd",3783.4,1.57,59,"BUY",55,4.2],["TITAN","Titan Company Ltd",4791.9,0.33,58,"BUY",63,3.1],["ALKEM","Alkem Laboratories Ltd",5319,0.82,57,"BUY",61,2.3],["BIOCON","Biocon Limited",430,2.65,50,"BUY",78,14.8],["YESBANK","Yes Bank Limited",21.2,7.67,46,"BUY",75,11.4],["SUNPHARMA","Sun Pharmaceutical Industries Limited",2149,0.87,46,"BUY",82,11.2],["DIVISLAB","Divi's Laboratories Ltd",12954,0.19,46,"BUY",53,11.2],["ZYDUSLIFE","Zydus Lifesciences Limited",1300.7,-0.73,45,"BUY",79,9.7],["COFORGE","Coforge Limited",2222,1.93,44,"BUY",56,9],["ABB","ABB India Limited.",7550,-0.26,44,"BUY",57,8.8],["BANKBARODA","Bank of Baroda",295,0.17,42,"BUY",54,7.2],["RBLBANK","RBL Bank Ltd",411.55,-0.95,42,"BUY",54,6.7],["NYKAA","FSN E-Commerce Ventures Limited",377,0.33,41,"BUY",64,6.4],["INDUSINDBK","IndusInd Bank Limited",1010,-0.51,40,"BUY",73,5.1],["POLICYBZR","PB Fintech Limited",1239,1.01,40,"BUY",54,4.8],["MANKIND","Mankind Pharma Ltd",2840.8,1.1,40,"BUY",60,4.7],["APOLLOTYRE","Apollo Tyres Limited",437.3,-0.73,38,"BUY",66,3.2],["APOLLOHOSP","Apollo Hospitals Enterprise Limited",9483.5,0.27,38,"BUY",62,2.5],["IOC","Indian Oil Corporation Limited",146.98,0.2,37,"BUY",56,1.6],["HINDPETRO","Hindustan Petroleum Corp Ltd",393.95,0.19,37,"BUY",64,2.0],["EICHERMOT","Eicher Motors Ltd",8439.5,1.25,37,"BUY",66,1.9],["TORNTPHARM","Torrent Pharmaceuticals Ltd",5180,1.27,37,"BUY",57,1.9],["LT","Larsen and Toubro Ltd",4220,0,37,"BUY",62,2.1],["MRF","MRF Ltd",131390,0.69,36,"BUY",59,1.5],["MAXHEALTH","Max Healthcare Institute Limited",1120.4,2.3,36,"BUY",52,1.3],["MARICO","Marico Limited",958.4,0.88,36,"BUY",57,1.2],["POWERGRID","Power Grid Corporation of India Limited",269.7,0.71,35,"BUY",59,0.3],["PHOENIXLTD","The Phoenix Mills Limited",2385,3.84,35,"BUY",55,0.3],["M&M","Mahindra and Mahindra Ltd",3452,0.29,34,"WATCH",57,-1.3],["PIDILITIND","Pidilite Industries Ltd",1595.2,0.9,34,"WATCH",55,-1.5],["BAJFINANCE","Bajaj Finance Limited",1089.7,1.37,33,"WATCH",54,-2.1],["GRASIM","Grasim Industries Limited",3126.9,0.11,33,"WATCH",62,-1.8],["PETRONET","Petronet LNG Limited",344.8,1.44,29,"WATCH",46,4.1],["ETERNAL","Eternal Limited",412.15,1.23,26,"WATCH",72,10.7],["HINDALCO","Hindalco Industries Ltd",918,-0.17,25,"WATCH",56,0.4],["LUPIN","Lupin Limited",2110.4,-0.58,11,"HOLD",54,5.9],["SBILIFE","SBI Life Insurance Company Ltd",1734.5,-0.29,9,"HOLD",28,-5.6],["ADANIPORTS","Adani Ports and Special Economic Zone Ltd",1835.8,2.14,9,"HOLD",10,-6.0],["IDFCFIRSTB","IDFC First Bank Ltd",80.97,1.05,7,"HOLD",26,-7.6],["OBEROIRLTY","Oberoi Realty Limited",1742,-1.02,7,"HOLD",26,-7.6],["BHARTIARTL","Bharti Airtel Ltd",1946.4,0.33,7,"HOLD",28,-7.7],["GMRAIRPORT","GMR Airports Ltd (India)",92.9,0.62,6,"HOLD",28,-8.8],["MOTHERSON","Samvardhana Motherson International Limited",166.12,1.29,5,"HOLD",51,-0.4],["JSWSTEEL","JSW Steel Limited",1309.9,0.04,5,"HOLD",52,0.5],["PRESTIGE","Prestige Estates Projects Limited",1674.9,1.16,5,"HOLD",29,-9.6],["CROMPTON","Crompton Greaves Consumer Electricals Limited",214.41,-0.74,5,"HOLD",69,0.2],["GODREJCP","Godrej Consumer Products Ltd",844.9,-0.25,4,"HOLD",13,-10.6],["COLPAL","Colgate-Palmolive (India) Ltd",1603,0.3,4,"HOLD",24,-11.2],["HDFCLIFE","HDFC Life Insurance Company Ltd",589.9,1.16,3,"HOLD",54,-1.9],["RELIANCE","Reliance Industries Limited",1230.4,0.13,3,"HOLD",9,-12.0],["TATACONSUM","Tata Consumer Products Ltd",1124.8,-1.33,3,"HOLD",56,-2.1],["BAJAJFINSV","Bajaj Finserv Ltd",1825,0.07,2,"HOLD",60,-3.3],["HDFCAMC","HDFC Asset Management Company Ltd",2647.6,1.05,1,"HOLD",51,-3.9],["CHOLAFIN","Cholamandalam Investment and Finance Company Ltd",1753,0.57,0,"HOLD",53,-5.4],["ANGELONE","Angel One Ltd",380,1.16,0,"HOLD",42,4.9],["MCX","Multi Commodity Exchange of India Limited",3827.8,-2.85,-2,"HOLD",38,2.7],["CUMMINSIND","Cummins India Ltd",4347,3.02,-2,"HOLD",41,2.9],["DEEPAKNTR","Deepak Nitrite Ltd",1556.6,-0.86,-2,"HOLD",46,2.6],["BEL","Bharat Electronics Ltd",413.8,0.34,-3,"HOLD",43,1.9],["ICICIBANK","ICICI Bank Limited",1646,0.98,-4,"HOLD",41,1.2],["NHPC","NHPC Ltd",77.26,1.02,-4,"HOLD",38,0.8],["HINDZINC","Hindustan Zinc Ltd",528.95,-1.02,-4,"HOLD",48,1.5],["HDFCBANK","HDFC Bank Limited",857.55,-0.26,-5,"HOLD",48,-0.3],["KOTAKBANK","Kotak Mahindra Bank Ltd",516.75,1.32,-5,"HOLD",32,0.0],["HINDUNILVR","Hindustan Unilever Ltd",2149,1.13,-5,"HOLD",35,-0.3],["KAYNES","Kaynes Technology India Ltd",2724,0.55,-5,"HOLD",45,0.2],["AXISBANK","Axis Bank Limited",1394,0.05,-6,"HOLD",37,-1.0],["NTPC","NTPC Ltd",319,0.89,-6,"HOLD",43,-1.3],["INDHOTEL","The Indian Hotels Company Limited",900.25,2.3,-6,"HOLD",39,-0.8],["LICI","Life Insurance Corporation Of India",402,0.12,-7,"HOLD",46,-2.1],["VBL","Varun Beverages Limited",422.75,1.09,-7,"HOLD",42,-2.4],["TRENT","Trent Ltd",3211,0,-7,"HOLD",34,-1.6],["PVRINOX","PVR INOX Ltd",1593.9,-1.47,-7,"HOLD",44,-2.0],["PNB","Punjab National Bank",144.4,1.34,-8,"HOLD",40,-3.4],["AUBANK","AU Small Finance Bank Limited",960.5,0.89,-8,"HOLD",44,-3.0],["PERSISTENT","Persistent Systems Ltd",6108,1.21,-8,"HOLD",45,-2.7],["NAUKRI","Info Edge (India) Ltd",1149.7,-3.24,-8,"HOLD",47,-3.3],["ITC","ITC Ltd",297.2,0.24,-8,"HOLD",43,-3.4],["NESTLEIND","Nestle India Ltd",1293.4,0.93,-8,"HOLD",46,-2.9],["ASIANPAINT","Asian Paints Limited",2477.9,0.32,-8,"HOLD",37,-2.9],["DMART","Avenue Supermarts Limited",3432,0.06,-8,"HOLD",36,-2.9],["DIXON","Dixon Technologies (India) Ltd",12325,-0.48,-8,"HOLD",44,-2.6],["JINDALSTEL","Jindal Steel Ltd",1093.2,0.6,-8,"HOLD",46,-2.5],["SRF","SRF Ltd",2453.4,0.93,-8,"HOLD",35,-3.4],["SBIN","State Bank of India",1101.8,0.9,-9,"HOLD",40,-3.9],["FEDERALBNK","Federal Bank Ltd",342,0.26,-9,"HOLD",33,-4.4],["GAIL","Gail (India) Ltd",181.14,0.29,-9,"HOLD",36,-3.9],["DRREDDY","Dr. Reddy's Laboratories Limited",1358.5,2.18,-9,"HOLD",41,-4.5],["UBL","United Breweries Ltd",1234.2,1.19,-9,"HOLD",36,-4.3],["DLF","DLF Ltd",780,0.1,-9,"HOLD",42,-3.5],["CDSL","Central Depository Services (India) Ltd",1337.8,-2.21,-10,"HOLD",35,-5.1],["HCLTECH","HCL Technologies Ltd",1410,1.15,-10,"HOLD",45,-5.1],["DEVYANI","Devyani International Limited",117.8,-1.99,-10,"HOLD",42,-4.7],["TCS","Tata Consultancy Services Ltd",2492.4,0.71,-11,"HOLD",43,-6.3],["MARUTI","Maruti Suzuki India Ltd",13150,-0.61,-11,"HOLD",39,-5.6],["INDIGO","Interglobe Aviation Ltd",5293,-0.13,-11,"HOLD",36,-5.8],["CANBK","Canara Bank",124.06,0.26,-12,"HOLD",36,-6.5],["UNIONBANK","Union Bank of India",196.9,0.23,-12,"HOLD",39,-6.5],["WIPRO","Wipro Limited",183.24,0.61,-12,"HOLD",32,-7.3],["TVSMOTOR","TVS Motor Company Limited",4250,0.24,-12,"HOLD",41,-6.8],["AMBER","Amber Enterprises India Ltd",6388,0.73,-12,"HOLD",34,-7.1],["ULTRACEMCO","UltraTech Cement Ltd",11823,0.22,-12,"HOLD",48,-7.4],["VOLTAS","Voltas Ltd",1138.2,1.13,-12,"HOLD",35,-7.4],["INFY","Infosys Limited",1093.3,0.9,-13,"HOLD",35,-8.4],["IREDA","Indian Renewable Energy Development Agency Ltd",113.92,-0.98,-14,"HOLD",35,-9.4],["DABUR","Dabur India Limited",379,-0.34,-14,"HOLD",30,-9.1],["BLUESTARCO","Blue Star Ltd",1640,1.55,-14,"HOLD",30,-9.3],["HEROMOTOCO","Hero MotoCorp Ltd",5250,0.38,-15,"AVOID",41,-9.7],["BRITANNIA","Britannia Industries Ltd",4640,-1.1,-15,"AVOID",35,-9.5],["GODREJPROP","Godrej Properties Ltd",1782.4,0.13,-16,"AVOID",45,-11.2],["TECHM","Tech Mahindra Limited",904.2,1.52,-25,"AVOID",45,-52.0],["BAJAJ-AUTO","Bajaj Auto Ltd.",10340,0,-29,"AVOID",62,-4.3],["OFSS","Oracle Financial Services Software Ltd",9148.5,-2.16,-34,"AVOID",48,0.6],["THERMAX","Thermax Limited",2666.4,-0.42,-35,"SELL",38,0.0],["COALINDIA","Coal India Limited",384.75,0.46,-37,"SELL",44,-1.5],["TATAPOWER","Tata Power Company Ltd",317.7,0.25,-37,"SELL",41,-2.0],["JUBLFOOD","Jubilant Foodworks Ltd",411,-0.35,-38,"SELL",49,-3.0],["TATASTEEL","Tata Steel Ltd",158.56,0.09,-38,"SELL",40,-3.1],["PAGEIND","Page Industries Limited",29525,0.08,-39,"SELL",25,-4.4],["CONCOR","Container Corporation of India Ltd",397.9,-0.53,-40,"SELL",33,-5.0],["RECLTD","REC Limited",280.85,0.36,-41,"SELL",28,-5.9],["IRCTC","Indian Railway Catering and Tourism Corporation Ltd",423.6,-0.41,-41,"SELL",28,-6.3],["IDEA","Vodafone Idea Ltd",10.74,-0.83,-42,"SELL",17,-6.6],["PFC","Power Finance Corporation Ltd",308.8,1.31,-43,"SELL",26,-7.9],["SUPREMEIND","Supreme Industries Ltd",2930,1.32,-43,"SELL",20,-8.5],["ASTRAL","Astral Limited",1131,-0.09,-45,"SELL",24,-10.0],["JIOFIN","Jio Financial Services Limited",203.8,0.34,-46,"SELL",24,-10.5],["SHREECEM","Shree Cement Ltd",22300,1.39,-48,"SELL",16,-13.2],["HAVELLS","Havells India Ltd",1032,1.41,-49,"SELL",11,-13.8],["ADANIENT","Adani Enterprises Limited",2263.5,-1.02,-49,"SELL",8,-14.0],["UPL","UPL Limited",490,1.22,-49,"SELL",10,-14.3],["SUZLON","Suzlon Energy Limited",32.2,3.87,-50,"SELL",13,-14.6],["ABFRL","Aditya Birla Fashion and Retail Limited",32.36,-1.85,-50,"SELL",20,-15.2],["SUNTV","Sun Tv Network Ltd",552.65,-0.14,-50,"SELL",18,-14.6],["AMBUJACEM","Ambuja Cements Ltd",331.7,1.16,-51,"SELL",21,-16.1],["ADANIGREEN","Adani Green Energy Ltd",1065,-0.67,-55,"SELL",19,-20.5],["CGPOWER","CG Power and Industrial Solutions Limited",780.65,0.35,-56,"SELL",31,-0.5],["NATIONALUM","National Aluminium Co Ltd",292.9,0.41,-56,"SELL",42,-1.1],["JSWENERGY","JSW Energy Ltd",481.05,1.25,-57,"SELL",40,-2.1],["RVNL","Rail Vikas Nigam Ltd",182.75,-0.41,-57,"SELL",44,-1.9],["MUTHOOTFIN","Muthoot Finance Ltd",2454.5,-0.71,-58,"SELL",48,-3.4],["ONGC","Oil and Natural Gas Corporation Ltd",217,0.21,-58,"SELL",37,-2.8],["KEI","KEI Industries Ltd",3470,-1.49,-58,"SELL",39,-3.4],["NMDC","NMDC Ltd",65.2,0.15,-58,"SELL",34,-3.2],["POLYCAB","Polycab India Limited",7100,0.21,-59,"SELL",38,-3.6],["BPCL","Bharat Petroleum Corporation Limited",292.8,0.34,-60,"SELL",49,-5.2],["TMPV","Tata Motors Passenger Vehicles Ltd",249.6,-0.06,-60,"SELL",39,-4.7],["IRFC","Indian Railway Finance Corp Ltd",76.79,-0.32,-61,"SELL",30,-6.4],["VEDL","Vedanta Ltd",222.4,0.18,-62,"SELL",31,-6.7],["SBICARD","SBI Cards and Payment Services Ltd",529.65,-1.53,-63,"SELL",38,-8.2],["BATAINDIA","Bata India Ltd",579.8,-0.56,-63,"SELL",33,-8.2],["SHRIRAMFIN","Shriram Finance Limited",862,-1.18,-64,"SELL",37,-9.3],["PAYTM","One 97 Communications Ltd",1610.9,-0.01,-64,"SELL",30,-8.9],["BANDHANBNK","Bandhan Bank Ltd",150.49,-1.51,-65,"SELL",42,-9.8],["MPHASIS","Mphasis Ltd",2263,-0.18,-65,"SELL",43,-9.7],["ASHOKLEY","Ashok Leyland Limited",138.9,-1.15,-65,"SELL",33,-10.0]]; // [sym,name,price,chg%,score,signal,rsi,momentum%]
@@ -240,6 +352,121 @@ function equity(){var h=0;for(var k in holdings)h+=holdings[k].qty*prices[k];ret
 function log(t){journal.unshift(t);renderJournal()}
 function renderJournal(){var el=document.getElementById('journal');
  el.innerHTML=journal.length?journal.map(function(j){return '<div>'+j+'</div>'}).join(''):'<div class="empty">Every paper trade and its reason will appear here.</div>'}
+// Official 30-day paper record. Append-only: add one entry after each market
+// close (day = calendar day of the 30-day record, value1L = ₹1,00,000-track
+// equity at that close). Never edit the baseline or past entries, and never
+// reset value1L back to 100000 — the point is the one-month comparison.
+var OFFICIAL={baseline1L:100000,totalDays:30,endLabel:'26 Jan 2027',
+ entries:[
+  {day:0,date:'27 Dec 2026',label:'Previous close (24 Dec prices)',value1L:99174},
+  {day:1,date:'28 Dec 2026',label:'Day 1 · market close',value1L:99572}
+ ],
+ holdings:[['SWIGGY',340],['FORTIS',156],['BHEL',54],['HAL',-66],['BSE',-86]]};
+function signedInr(n){return (n>0?'+':'')+inr(n)}
+function renderOfficial(){
+ var es=OFFICIAL.entries,cur=es[es.length-1],prev=es.length>1?es[es.length-2]:null;
+ var pl=cur.value1L-OFFICIAL.baseline1L,pc=pl/OFFICIAL.baseline1L*100;
+ var pl10=Math.round(pl/10),dayChg=prev?cur.value1L-prev.value1L:0;
+ var cls=function(n){return n>=0?'pos':'neg'};
+ document.getElementById('officialCards').innerHTML=
+  '<div class="card stat"><div class="k">₹1,00,000 track — now</div><div class="v mono">'+inr(cur.value1L)+'</div><div class="d"><span class="'+cls(pl)+'">'+signedInr(pl)+' ('+(pc>=0?'+':'')+pc.toFixed(2)+'%)</span> vs fixed baseline</div></div>'
+ +'<div class="card stat"><div class="k">₹10,000 track — now</div><div class="v mono">'+inr(Math.round(cur.value1L/10))+'</div><div class="d"><span class="'+cls(pl10)+'">'+signedInr(pl10)+' ('+(pc>=0?'+':'')+pc.toFixed(2)+'%)</span> vs fixed baseline</div></div>'
+ +'<div class="card stat"><div class="k">Latest day change</div><div class="v mono '+cls(dayChg)+'">'+signedInr(dayChg)+'</div><div class="d">'+cur.date+' · ₹1,00,000 track</div></div>'
+ +'<div class="card stat"><div class="k">Record progress</div><div class="v mono">Day '+cur.day+' / '+OFFICIAL.totalDays+'</div><div class="d">'+(OFFICIAL.totalDays-cur.day)+' days to the final result</div></div>';
+ var bar=document.getElementById('officialProgress');
+ bar.setAttribute('aria-valuenow',cur.day);
+ bar.firstChild.style.width=(cur.day/OFFICIAL.totalDays*100)+'%';
+ document.getElementById('officialProgressLbl').textContent='Day '+cur.day+' of '+OFFICIAL.totalDays+' recorded · baseline never resets';
+ var rows='<tr><td><span class="sym">Baseline (fixed)</span><div class="nm">Starting capital — never reset</div></td>'
+  +'<td class="mono">₹10,000<div class="nm">P&amp;L ₹0</div></td>'
+  +'<td class="mono">₹1,00,000<div class="nm">P&amp;L ₹0</div></td>'
+  +'<td class="mono hideS">—</td></tr>';
+ es.forEach(function(e,i){
+  var p=e.value1L-OFFICIAL.baseline1L,ppc=p/OFFICIAL.baseline1L*100;
+  var dc=i>0?e.value1L-es[i-1].value1L:null;
+  rows+='<tr><td><span class="sym">'+e.date+'</span><div class="nm">'+e.label+'</div></td>'
+   +'<td class="mono">'+inr(Math.round(e.value1L/10))+'<div class="nm '+cls(p)+'">'+signedInr(Math.round(p/10))+' ('+(ppc>=0?'+':'')+ppc.toFixed(2)+'%)</div></td>'
+   +'<td class="mono">'+inr(e.value1L)+'<div class="nm '+cls(p)+'">'+signedInr(p)+' ('+(ppc>=0?'+':'')+ppc.toFixed(2)+'%)</div></td>'
+   +'<td class="mono hideS '+(dc===null?'':cls(dc))+'">'+(dc===null?'—':signedInr(dc))+'</td></tr>';
+ });
+ document.getElementById('officialLedger').innerHTML=rows;
+ document.getElementById('officialHoldings').innerHTML=OFFICIAL.holdings.map(function(h){
+  return '<div class="contrib"><span><span class="sym">'+h[0]+'</span> <span class="nm">'+bySym[h[0]][1]+'</span></span><span class="mono '+cls(h[1])+'">'+signedInr(h[1])+'</span></div>'}).join('')
+  +'<div class="contrib"><span class="sym">Total recovery, 28 Dec</span><span class="mono pos">+₹398</span></div>';
+ // Official equity line: baseline + every recorded close.
+ var data=[OFFICIAL.baseline1L].concat(es.map(function(e){return e.value1L}));
+ var labels=['Baseline'].concat(es.map(function(e){return e.date.replace(' 2026','')}));
+ var W=640,H=220,pad=36,mn=Math.min.apply(null,data),mx=Math.max.apply(null,data);
+ if(mx-mn<800){mx+=400;mn-=400}
+ function X(i){return pad+(W-2*pad)*(data.length<2?0:i/(data.length-1))}
+ function Y(v){return H-34-(H-64)*((v-mn)/(mx-mn))}
+ var pts=data.map(function(v,i){return X(i).toFixed(1)+','+Y(v).toFixed(1)}).join(' ');
+ var col=cur.value1L>=OFFICIAL.baseline1L?'var(--acc)':'var(--red)';
+ var dots=data.map(function(v,i){return '<circle cx="'+X(i)+'" cy="'+Y(v).toFixed(1)+'" r="4" fill="'+col+'"/>'
+  +'<text x="'+X(i)+'" y="'+(Y(v)-11).toFixed(1)+'" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">'+inr(v)+'</text>'
+  +'<text x="'+X(i)+'" y="'+(H-10)+'" text-anchor="middle" font-size="11.5" fill="var(--mut)">'+labels[i]+'</text>'}).join('');
+ document.getElementById('officialChart').innerHTML='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Official 30-day paper record equity line">'
+  +'<line x1="'+pad+'" x2="'+(W-pad)+'" y1="'+Y(OFFICIAL.baseline1L)+'" y2="'+Y(OFFICIAL.baseline1L)+'" stroke="var(--mut)" stroke-dasharray="4 4" stroke-width="1"/>'
+  +'<polyline points="'+pts+'" fill="none" stroke="'+col+'" stroke-width="2.5" stroke-linejoin="round"/>'+dots+'</svg>';
+}
+// Day-wise P&L: derived only from OFFICIAL.entries, so appending one entry
+// after each market close updates this section automatically. The day-0
+// entry is the opening position carried into the record, not a single
+// day's result, so it is shown separately and excluded from day counts.
+function renderDaywise(){
+ var es=OFFICIAL.entries,base=OFFICIAL.baseline1L;
+ var cls=function(n){return n>0?'pos':(n<0?'neg':'')};
+ var rowsData=es.map(function(e,i){
+  var prevVal=i>0?es[i-1].value1L:base,delta=e.value1L-prevVal;
+  return {e:e,delta:delta,dayPct:prevVal?delta/prevVal*100:0,
+   total:e.value1L-base,opening:e.day===0};
+ });
+ var days=rowsData.filter(function(r){return !r.opening});
+ var opening=rowsData.filter(function(r){return r.opening})[0];
+ var cur=rowsData[rowsData.length-1];
+ var profitDays=days.filter(function(r){return r.delta>0});
+ var lossDays=days.filter(function(r){return r.delta<0});
+ var flatDays=days.filter(function(r){return r.delta===0});
+ var sumProfit=profitDays.reduce(function(a,r){return a+r.delta},0);
+ var sumLoss=lossDays.reduce(function(a,r){return a+r.delta},0);
+ var best=days.length?days.reduce(function(a,r){return r.delta>a.delta?r:a}):null;
+ var worst=days.length?days.reduce(function(a,r){return r.delta<a.delta?r:a}):null;
+ var totalPct=cur.total/base*100;
+ document.getElementById('daywiseCards').innerHTML=
+  '<div class="card stat"><div class="k">Total P&amp;L so far</div><div class="v mono '+cls(cur.total)+'">'+signedInr(cur.total)+'</div><div class="d">'+(totalPct>=0?'+':'')+totalPct.toFixed(2)+'% on ₹1,00,000 · '+signedInr(Math.round(cur.total/10))+' on ₹10,000</div></div>'
+ +'<div class="card stat"><div class="k">Profit days</div><div class="v mono pos">'+profitDays.length+'</div><div class="d">Total day profits '+signedInr(sumProfit)+' (₹1,00,000 track)</div></div>'
+ +'<div class="card stat"><div class="k">Loss days</div><div class="v mono '+(lossDays.length?'neg':'')+'">'+lossDays.length+'</div><div class="d">'+(lossDays.length?('Total day losses '+signedInr(sumLoss)+' (₹1,00,000 track)'):'No loss day in the 30-day record yet')+(flatDays.length?(' · '+flatDays.length+' flat day'+(flatDays.length===1?'':'s')):'')+'</div></div>'
+ +'<div class="card stat"><div class="k">Best / worst day</div><div class="v mono '+(best?cls(best.delta):'')+'">'+(best&&best.delta>0?signedInr(best.delta):'—')+'</div><div class="d">'+(best&&best.delta>0?('Best: '+best.e.date):'No profit day yet')+' · '+(worst&&worst.delta<0?('Worst: '+signedInr(worst.delta)+' on '+worst.e.date):'no loss day yet')+'</div></div>';
+ var maxAbs=Math.max.apply(null,rowsData.map(function(r){return Math.abs(r.delta)}).concat([1]));
+ document.getElementById('daywiseBars').innerHTML=rowsData.map(function(r){
+  var w=(Math.abs(r.delta)/maxAbs*50).toFixed(1);
+  var fill=r.opening?'openb':(r.delta>=0?'posb':'negb');
+  var style=r.delta>=0?('left:50%;width:'+w+'%'):('right:50%;width:'+w+'%');
+  var lbl=r.opening?'Opening':r.e.date.replace(' 2026','').replace(' 2027','');
+  return '<div class="daybar"><span>'+lbl+'<div class="nm">'+(r.opening?'carried in':'Day '+r.e.day)+'</div></span>'
+   +'<span class="daytrack"><span class="dayfill '+fill+'" style="'+style+'"></span></span>'
+   +'<span class="mono '+cls(r.delta)+'" style="text-align:right">'+signedInr(r.delta)+'</span></div>';
+ }).join('');
+ var word=function(r){return r.opening?'opening carried in':(r.delta>0?'Profit day':(r.delta<0?'Loss day':'Flat day'))};
+ var html=rowsData.slice().reverse().map(function(r){
+  var tp=r.total/base*100;
+  return '<tr><td><span class="sym">'+r.e.date+'</span><div class="nm">'+r.e.label+' · '+word(r)+'</div></td>'
+   +'<td class="mono '+cls(r.delta)+'">'+signedInr(r.delta)+'<div class="nm">'+(r.dayPct>=0?'+':'')+r.dayPct.toFixed(2)+'% that day</div></td>'
+   +'<td class="mono '+cls(r.delta)+'">'+signedInr(Math.round(r.delta/10))+'</td>'
+   +'<td class="mono '+cls(r.total)+'">'+signedInr(r.total)+'<div class="nm">'+(tp>=0?'+':'')+tp.toFixed(2)+'% vs baseline</div></td>'
+   +'<td class="mono hideS">'+inr(r.e.value1L)+'</td></tr>';
+ }).join('');
+ html+='<tr><td><span class="sym">Baseline (fixed)</span><div class="nm">Starting capital — never reset</div></td>'
+  +'<td class="mono">—</td><td class="mono">—</td>'
+  +'<td class="mono">₹0</td><td class="mono hideS">'+inr(base)+'</td></tr>';
+ document.getElementById('daywiseTable').innerHTML=html;
+ var netDays=sumProfit+sumLoss;
+ document.getElementById('daywiseNote').textContent=
+  (opening?('Reconciliation (₹1,00,000 track): opening position carried in '+signedInr(opening.delta)
+   +' + net day-wise movement '+signedInr(netDays)+' = total P&L '+signedInr(cur.total)+'. ')
+   :('Net day-wise movement '+signedInr(netDays)+' = total P&L '+signedInr(cur.total)+'. '))
+  +'The ₹10,000 track is the same portfolio scaled to one-tenth. A new row is added after each market close until 26 Jan 2027; past rows are never edited.';
+}
 function render(){
  var h=0,n=0,rows='';
  for(var k in holdings){var p=holdings[k],val=p.qty*prices[k];h+=val;n++;
@@ -304,7 +531,7 @@ document.getElementById('nextDay').onclick=function(){
 };
 function reset(){eqHistory=[];START=+document.getElementById('capital').value;cash=START;holdings={};journal=[];charges=0;day=0;seed=42;
  STOCKS.forEach(function(s){prices[s[0]]=s[2]});eqHistory=[START];
- document.getElementById('msg').textContent='Reset to '+inr(START)+' virtual capital at 28 Dec 2026 close prices.';
+ document.getElementById('msg').textContent='Practice simulator reset to '+inr(START)+' at 28 Dec 2026 close prices. The official 30-day record above is unchanged.';
  render();renderJournal();renderSignals();}
 document.getElementById('reset').onclick=reset;
 document.getElementById('capital').onchange=reset;
@@ -432,7 +659,7 @@ document.querySelectorAll('nav.tabs button').forEach(function(b){b.onclick=funct
  document.querySelectorAll('section').forEach(function(x){x.classList.remove('on')});
  b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on');
  window.scrollTo(0,0);}});
-render();renderSignals();drawSignalCharts();
+renderOfficial();renderDaywise();render();renderSignals();drawSignalCharts();
 </script>
 </body>
 </html>
