@@ -275,7 +275,14 @@ but remember the comparison itself is hindsight.
 **When do we go real-money?** Only after the SEBI gate above passes in
 full. Paper profit first, consistently, for months.
 
-## Daily paper P&L record
+## Daily paper P&L record (30-day record)
+
+This is a running 30-trading-day paper record, updated after NSE close on
+each trading day. It started on 2026-12-24; 2026-12-28 is day 2 of 30
+(25–27 Dec were a holiday/weekend, so no rows). Once 30 trading days are
+recorded, this table keeps the latest 30 trading days. Two days is far too
+short to judge the strategy — the plan remains a 3–6 month paper test
+before real money is even discussed.
 
 Paper trading only — virtual capital, no real money, no broker connected,
 no profit guarantee. Prices are real NSE closing prices from a delayed
