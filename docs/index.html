@@ -103,6 +103,16 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 .tablewrap th,.tablewrap td{white-space:nowrap}
 .tablewrap th:not(:first-child),.tablewrap td:not(:first-child){text-align:right}
 .record .small{font-size:13px}
+.diary{margin-bottom:14px}
+.diary-head{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:6px}
+.diary-head h3{font-size:17px;margin:0}
+.diary-head .daypl{text-align:right}
+.diary-head .daypl .v{font-size:21px;font-weight:700}
+.diary p{line-height:1.6;color:var(--mut);margin:8px 0}
+.diary h4{font-size:13px;margin:16px 0 6px;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+details.ledgerbox{margin-top:14px}
+details.ledgerbox summary{cursor:pointer;font-weight:700;padding:12px 2px;min-height:44px}
+details.ledgerbox summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 </style>
 </head>
 <body>
@@ -120,6 +130,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <nav class="tabs"><div class="wrap" role="tablist">
 <button class="on" data-t="desk">Algo Desk</button>
 <button data-t="daywise">Day-wise P&amp;L</button>
+<button data-t="trades">Buy / Sell Diary</button>
 <button data-t="signals">Signals</button>
 <button data-t="results">Honest Results</button>
 <button data-t="risk">Risk</button>
@@ -141,7 +152,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <thead><tr><th>Date</th><th>₹10,000 track</th><th>₹1,00,000 track</th><th class="hideS">Day change (₹1L)</th></tr></thead>
 <tbody id="officialLedger"></tbody></table></div>
 <p class="lead" style="font-size:13px">The ₹10,000 track is the same portfolio scaled to one-tenth, so both tracks show the same %. A separate real ₹10,000 account would do slightly worse because fixed charges (like the ₹15.34 DP fee per scrip on sells) weigh more on small capital.</p>
-<p><button class="btn ghost small" onclick="document.querySelector('[data-t=&quot;daywise&quot;]').click()">See day-wise profit / loss →</button></p>
+<p class="row"><button class="btn ghost small" onclick="document.querySelector('[data-t=&quot;daywise&quot;]').click()">See day-wise profit / loss →</button><button class="btn ghost small" onclick="document.querySelector('[data-t=&quot;trades&quot;]').click()">See buy / sell diary →</button></p>
 
 <div class="charts">
 <div class="card chartbox"><div class="k" style="font-size:12px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.06em">Official record — ₹1,00,000 track</div><div id="officialChart"></div><div class="legend2"><span>Dashed line = fixed ₹1,00,000 baseline. The line only moves when a new market-close row is added — never by resetting.</span></div></div>
@@ -198,6 +209,86 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <tbody id="daywiseTable"></tbody></table></div>
 <p class="lead" style="font-size:13px" id="daywiseNote"></p>
 <div class="note"><b>Paper money only.</b> Day-wise profit/loss here is virtual — no real money is invested, and a few good or bad days do not prove the strategy works. The honest test is the full 30-day result against the fixed ₹10,000 / ₹1,00,000 baseline on 26 Jan 2027.</div>
+</section>
+
+<section id="trades">
+<h2>Buy / Sell diary — kis din kya kharida, kya becha</h2>
+<p class="lead">Ye official paper portfolio ka record hai (practice simulator ke trades isme nahi hain). Har date ke card me us din ke <b>buy</b>, <b>sell</b> aur <b>usi din ka profit/loss</b> alag dikhai dega. Paper money only — koi real paisa invest nahi hua.</p>
+<div class="grid">
+<div class="card stat"><div class="k">Abhi open positions</div><div class="v mono">5 stocks</div><div class="d">HAL · Swiggy · Fortis · BHEL · BSE</div></div>
+<div class="card stat"><div class="k">Total buy / sell</div><div class="v mono">27 / 22</div><div class="d">27 buy trades · 22 sell trades, sab 27 Dec ko</div></div>
+<div class="card stat"><div class="k">Charges ka total loss</div><div class="v mono neg">−₹826.33</div><div class="d">Buy charges ₹452.21 + sell charges ₹374.12</div></div>
+<div class="card stat"><div class="k">Net P&amp;L abhi tak</div><div class="v mono neg">−₹428.14</div><div class="d">Price gain +₹398.19 − charges ₹826.33 · ₹10,000 track par −₹42.81</div></div>
+</div>
+
+<div class="card diary" style="margin-top:14px">
+<div class="diary-head">
+<div><h3>28 Dec 2026, Monday — market close</h3><div class="nm">Auto-trading OFF tha · koi naya order nahi gaya</div></div>
+<div class="daypl"><div class="v mono pos">+₹398.19</div><div class="nm">us din ka profit (+0.40%) · ₹10,000 track +₹39.82</div></div>
+</div>
+<p><span class="pill p-HOLD">BUY: koi nahi</span> <span class="pill p-HOLD">SELL: koi nahi</span></p>
+<p>Us din profit sirf existing 5 holdings ki price badhne se aaya. Portfolio ₹99,173.67 se badhkar <b>₹99,571.86</b> ho gaya, lekin total P&amp;L abhi bhi <span class="neg"><b>−₹428.14 (−0.43%)</b></span> hai kyunki pehle ke charges recover nahi hue.</p>
+<h4>Us din har stock ne kitna diya</h4>
+<table class="ledger">
+<thead><tr><th>Stock (open)</th><th>Qty</th><th class="hideS">Buy price → 28 Dec close</th><th>Us din ka P&amp;L</th></tr></thead>
+<tbody>
+<tr><td><span class="sym">SWIGGY</span><div class="nm">Swiggy Limited</div></td><td class="mono">67</td><td class="mono hideS">₹205.93 → ₹211.00</td><td class="mono pos">+₹339.69</td></tr>
+<tr><td><span class="sym">FORTIS</span><div class="nm">Fortis Healthcare</div></td><td class="mono">15</td><td class="mono hideS">₹907.60 → ₹918.00</td><td class="mono pos">+₹156.00</td></tr>
+<tr><td><span class="sym">BHEL</span><div class="nm">Bharat Heavy Electricals</div></td><td class="mono">30</td><td class="mono hideS">₹451.60 → ₹453.40</td><td class="mono pos">+₹54.00</td></tr>
+<tr><td><span class="sym">HAL</span><div class="nm">Hindustan Aeronautics</div></td><td class="mono">2</td><td class="mono hideS">₹5,678.00 → ₹5,645.00</td><td class="mono neg">−₹66.00</td></tr>
+<tr><td><span class="sym">BSE</span><div class="nm">BSE Ltd</div></td><td class="mono">3</td><td class="mono hideS">₹4,251.00 → ₹4,222.50</td><td class="mono neg">−₹85.50</td></tr>
+<tr><td class="sym">Total — 28 Dec</td><td></td><td class="hideS"></td><td class="mono pos"><b>+₹398.19</b></td></tr>
+</tbody></table>
+</div>
+
+<div class="card diary">
+<div class="diary-head">
+<div><h3>27 Dec 2026, Sunday — setup / testing trades</h3><div class="nm">Market band tha, isliye saare trades 24 Dec ke closing price par hue (raat 1:32–3:02 am IST)</div></div>
+<div class="daypl"><div class="v mono neg">−₹826.33</div><div class="nm">us din ka loss (−0.83%) · ₹10,000 track −₹82.63</div></div>
+</div>
+<p><span class="pill p-BUY">BUY: 27 trades</span> <span class="pill p-SELL">SELL: 22 trades</span></p>
+<p><b>Sach ye hai:</b> platform banate waqt same stocks baar-baar buy karke sell kiye gaye, hamesha ek hi price par — isliye price se profit/loss <b>₹0</b> raha aur poora −₹826.33 loss sirf buy+sell charges ka hai. Ye algo ki trading performance nahi, setup testing ki cost hai. Aakhir me jo 5 stocks buy karke chhode gaye, wahi abhi open hain.</p>
+
+<h4>Final buy — ye 5 stocks abhi open hain (27 Dec, 3:02 am)</h4>
+<table class="ledger">
+<thead><tr><th>Stock</th><th>Qty × Buy price</th><th class="hideS">Amount</th><th>Buy charges</th></tr></thead>
+<tbody>
+<tr><td><span class="pill p-BUY">BUY</span> <span class="sym">HAL</span><div class="nm">Score 71</div></td><td class="mono">2 × ₹5,678.00</td><td class="mono hideS">₹11,356.00</td><td class="mono">₹13.63</td></tr>
+<tr><td><span class="pill p-BUY">BUY</span> <span class="sym">SWIGGY</span><div class="nm">Score 68</div></td><td class="mono">67 × ₹205.93</td><td class="mono hideS">₹13,797.31</td><td class="mono">₹16.56</td></tr>
+<tr><td><span class="pill p-BUY">BUY</span> <span class="sym">FORTIS</span><div class="nm">Score 65</div></td><td class="mono">15 × ₹907.60</td><td class="mono hideS">₹13,614.00</td><td class="mono">₹16.34</td></tr>
+<tr><td><span class="pill p-BUY">BUY</span> <span class="sym">BHEL</span><div class="nm">Score 63</div></td><td class="mono">30 × ₹451.60</td><td class="mono hideS">₹13,548.00</td><td class="mono">₹16.26</td></tr>
+<tr><td><span class="pill p-BUY">BUY</span> <span class="sym">BSE</span><div class="nm">Score 62</div></td><td class="mono">3 × ₹4,251.00</td><td class="mono hideS">₹12,753.00</td><td class="mono">₹15.30</td></tr>
+<tr><td class="sym">Total invested</td><td></td><td class="mono hideS"><b>₹65,068.31</b></td><td class="mono"><b>₹78.09</b></td></tr>
+</tbody></table>
+<p class="small" style="font-size:13px">Baaki cash ₹34,105.36 portfolio me hi pada hai. Din ke end par portfolio value ₹99,173.67 thi (₹1,00,000 − ₹826.33 charges).</p>
+
+<h4>Sell — jo stocks bech kar band kiye gaye (sab buy price par hi bikey)</h4>
+<table class="ledger">
+<thead><tr><th>Stock</th><th>Total sold</th><th class="hideS">Sell price (= buy price)</th><th>Realised P&amp;L*</th></tr></thead>
+<tbody>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">SWIGGY</span><div class="nm">4 sell trades</div></td><td class="mono">297 qty</td><td class="mono hideS">₹205.93</td><td class="mono neg">−₹73.40</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">HAL</span><div class="nm">4 sell trades</div></td><td class="mono">9 qty</td><td class="mono hideS">₹5,678.00</td><td class="mono neg">−₹61.33</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">FORTIS</span><div class="nm">3 sell trades</div></td><td class="mono">45 qty</td><td class="mono hideS">₹907.60</td><td class="mono neg">−₹49.02</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">BHEL</span><div class="nm">3 sell trades</div></td><td class="mono">90 qty</td><td class="mono hideS">₹451.60</td><td class="mono neg">−₹48.78</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">BSE</span><div class="nm">3 sell trades</div></td><td class="mono">9 qty</td><td class="mono hideS">₹4,251.00</td><td class="mono neg">−₹45.90</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">RELIANCE</span><div class="nm">2 sell trades · ab open nahi</div></td><td class="mono">20 qty</td><td class="mono hideS">₹1,228.80</td><td class="mono neg">−₹29.50</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">SUNPHARMA</span><div class="nm">1 sell trade · ab open nahi</div></td><td class="mono">9 qty</td><td class="mono hideS">₹2,130.50</td><td class="mono neg">−₹23.01</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">TITAN</span><div class="nm">1 sell trade · ab open nahi</div></td><td class="mono">4 qty</td><td class="mono hideS">₹4,776.00</td><td class="mono neg">−₹22.92</td></tr>
+<tr><td><span class="pill p-SELL">SELL</span> <span class="sym">LT</span><div class="nm">1 sell trade · ab open nahi</div></td><td class="mono">4 qty</td><td class="mono hideS">₹4,220.00</td><td class="mono neg">−₹20.26</td></tr>
+<tr><td class="sym">Total realised</td><td class="mono">22 sells</td><td class="hideS"></td><td class="mono neg"><b>−₹374.12</b></td></tr>
+</tbody></table>
+<p class="small" style="font-size:13px">*Realised P&amp;L me sirf sell-side charges dikhte hain. Band hue trades ke buy charges bhi ₹374.12 the, aur open 5 buys ke charges ₹78.09 — teeno milakar ₹826.33, jo upar wale din ke loss se exactly milta hai. Koi number chhupaya nahi gaya hai.</p>
+
+<details class="ledgerbox">
+<summary>Poora trade ledger dekho — saare 49 buy/sell, time ke saath</summary>
+<table class="ledger">
+<thead><tr><th>Time (27 Dec IST)</th><th>Stock</th><th>Qty × Price</th><th class="hideS">Charges</th><th>P&amp;L (sell par)</th></tr></thead>
+<tbody id="fullLedger"></tbody></table>
+<p class="small" style="font-size:13px">Zyadaatar buy algo signal se hue (sirf 2 Reliance buy manual the), saare sell manual testing ke liye hue. Aage jab bhi koi naya buy/sell hoga, usi date ka naya card is diary me sabse upar add hoga — purani entries kabhi edit ya reset nahi hongi.</p>
+</details>
+</div>
+
+<div class="note"><b>Paper money only.</b> Is diary ka har buy/sell virtual hai — real paisa, real broker, kuch nahi laga. Setup testing ke charges ki wajah se record loss me shuru hua hai; asli test ye hai ki aane wale dinon me bina faltu trading ke ye loss recover hota hai ya nahi.</div>
 </section>
 
 <section id="signals">
@@ -309,6 +400,7 @@ footer{color:var(--mut);font-size:13px;line-height:1.6;padding:0 0 34px}
 <ol class="tight">
 <li><b>Algo Desk — official record first.</b> The top panel is the fixed 30-day paper record (₹10,000 / ₹1,00,000 baseline, 28 Dec 2026 → 26 Jan 2027). It never resets; one row is added after each market close so the one-month result is always comparable to the starting capital.</li>
 <li><b>Day-wise P&amp;L</b> — a separate section showing each day's profit or loss on its own (₹10,000 and ₹1,00,000 tracks), profit/loss day counts, best/worst day, a day-by-day bar chart, and the running total against the fixed baseline.</li>
+<li><b>Buy / Sell Diary</b> — kis din konse stock buy hue, konse sell hue, aur usi din kitna profit/loss hua. 27 Dec ke setup/testing trades (27 buy, 22 sell, charges se −₹826.33) aur 28 Dec ka no-trade din (+₹398.19) poori detail ke saath, 49 trades ka full ledger bhi wahi hai.</li>
 <li><b>Practice simulator</b> — below the official record, a separate hands-on simulator starting at ₹1,00,000 virtual capital (change it with the Practice capital selector). Press <b>▶ Run algo now (paper)</b> to buy the strongest signals, or buy manually from Signals.</li>
 <li><b>Simulate next day</b> — applies a hypothetical random market move so you can watch P&amp;L, stop-loss (−5%) and take-profit (+12%) exits work. It is a learning scenario, never a prediction.</li>
 <li><b>Signals</b> — all 162 stocks with price from the 28 Dec 2026 close and signal/score from daily history through 24 Dec. Search, filter, paper-buy any of them.</li>
@@ -653,13 +745,40 @@ function manualBuy(sym){var err=buy(sym,'Manual paper buy');
 document.getElementById('q').oninput=renderSignals;
 document.getElementById('sigFilter').onchange=renderSignals;
 
+// Buy/Sell diary full ledger — official paper portfolio trades, append-only.
+// [time IST, symbol, side, qty, price, charges, realised P&L on sells (null on buys), source]
+var TRADE_LEDGER=[
+['1:32 am','TITAN','BUY',4,4776,22.92,null,'algo'],['1:32 am','SUNPHARMA','BUY',9,2130.5,23.01,null,'algo'],['1:32 am','LT','BUY',4,4220,20.26,null,'algo'],
+['1:34 am','RELIANCE','BUY',10,1228.8,14.75,null,'manual'],['1:34 am','RELIANCE','BUY',10,1228.8,14.75,null,'manual'],['1:34 am','RELIANCE','SELL',10,1228.8,14.75,-14.75,'manual'],
+['1:49 am','HAL','BUY',3,5678,20.44,null,'algo'],['1:50 am','TITAN','SELL',4,4776,22.92,-22.92,'manual'],['1:51 am','SWIGGY','BUY',96,205.93,23.72,null,'algo'],
+['3:00 am','SUNPHARMA','SELL',9,2130.5,23.01,-23.01,'manual'],['3:00 am','LT','SELL',4,4220,20.26,-20.26,'manual'],['3:00 am','RELIANCE','SELL',10,1228.8,14.75,-14.75,'manual'],['3:00 am','HAL','SELL',3,5678,20.44,-20.44,'manual'],['3:00 am','SWIGGY','SELL',96,205.93,23.72,-23.72,'manual'],
+['3:01 am','HAL','BUY',2,5678,13.63,null,'algo'],['3:01 am','SWIGGY','BUY',67,205.93,16.56,null,'algo'],['3:01 am','FORTIS','BUY',15,907.6,16.34,null,'algo'],['3:01 am','BHEL','BUY',30,451.6,16.26,null,'algo'],['3:01 am','BSE','BUY',3,4251,15.3,null,'algo'],
+['3:01 am','HAL','SELL',2,5678,13.63,-13.63,'manual'],['3:01 am','SWIGGY','SELL',67,205.93,16.56,-16.56,'manual'],['3:01 am','FORTIS','SELL',15,907.6,16.34,-16.34,'manual'],['3:01 am','BHEL','SELL',30,451.6,16.26,-16.26,'manual'],['3:01 am','BSE','SELL',3,4251,15.3,-15.3,'manual'],
+['3:01 am','HAL','BUY',2,5678,13.63,null,'algo'],['3:01 am','SWIGGY','BUY',67,205.93,16.56,null,'algo'],['3:01 am','FORTIS','BUY',15,907.6,16.34,null,'algo'],['3:01 am','BHEL','BUY',30,451.6,16.26,null,'algo'],['3:01 am','BSE','BUY',3,4251,15.3,null,'algo'],
+['3:02 am','HAL','SELL',2,5678,13.63,-13.63,'manual'],['3:02 am','SWIGGY','SELL',67,205.93,16.56,-16.56,'manual'],['3:02 am','FORTIS','SELL',15,907.6,16.34,-16.34,'manual'],['3:02 am','BHEL','SELL',30,451.6,16.26,-16.26,'manual'],['3:02 am','BSE','SELL',3,4251,15.3,-15.3,'manual'],
+['3:02 am','HAL','BUY',2,5678,13.63,null,'algo'],['3:02 am','SWIGGY','BUY',67,205.93,16.56,null,'algo'],['3:02 am','FORTIS','BUY',15,907.6,16.34,null,'algo'],['3:02 am','BHEL','BUY',30,451.6,16.26,null,'algo'],['3:02 am','BSE','BUY',3,4251,15.3,null,'algo'],
+['3:02 am','HAL','SELL',2,5678,13.63,-13.63,'manual'],['3:02 am','SWIGGY','SELL',67,205.93,16.56,-16.56,'manual'],['3:02 am','FORTIS','SELL',15,907.6,16.34,-16.34,'manual'],['3:02 am','BHEL','SELL',30,451.6,16.26,-16.26,'manual'],['3:02 am','BSE','SELL',3,4251,15.3,-15.3,'manual'],
+['3:02 am','HAL','BUY',2,5678,13.63,null,'algo'],['3:02 am','SWIGGY','BUY',67,205.93,16.56,null,'algo'],['3:02 am','FORTIS','BUY',15,907.6,16.34,null,'algo'],['3:02 am','BHEL','BUY',30,451.6,16.26,null,'algo'],['3:02 am','BSE','BUY',3,4251,15.3,null,'algo']];
+function inr2(n){return (n<0?'−₹':'₹')+Math.abs(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function renderTradeLedger(){
+ var el=document.getElementById('fullLedger');if(!el)return;
+ el.innerHTML=TRADE_LEDGER.map(function(t,i){
+  var last5=i>=TRADE_LEDGER.length-5;
+  return '<tr><td class="mono">'+t[0]+'</td>'
+   +'<td><span class="pill p-'+t[2]+'">'+t[2]+'</span> <span class="sym">'+t[1]+'</span><div class="nm">'+t[7]+(last5?' · abhi open hai':'')+'</div></td>'
+   +'<td class="mono">'+t[3]+' × ₹'+t[4].toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+'</td>'
+   +'<td class="mono hideS">'+inr2(t[5])+'</td>'
+   +'<td class="mono '+(t[6]===null?'':(t[6]>=0?'pos':'neg'))+'">'+(t[6]===null?'—':inr2(t[6]))+'</td></tr>';
+ }).join('');
+}
+
 // tabs
 document.querySelectorAll('nav.tabs button').forEach(function(b){b.onclick=function(){
  document.querySelectorAll('nav.tabs button').forEach(function(x){x.classList.remove('on')});
  document.querySelectorAll('section').forEach(function(x){x.classList.remove('on')});
  b.classList.add('on');document.getElementById(b.dataset.t).classList.add('on');
  window.scrollTo(0,0);}});
-renderOfficial();renderDaywise();render();renderSignals();drawSignalCharts();
+renderOfficial();renderDaywise();renderTradeLedger();render();renderSignals();drawSignalCharts();
 </script>
 </body>
 </html>
