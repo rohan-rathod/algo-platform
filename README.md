@@ -300,14 +300,19 @@ the rest is cash. Cumulative P&L is measured from the ₹1,00,000 /
 | 2026-12-24 | ₹1,00,000 | ₹65,068.31 | ₹99,173.67 | -₹826.33 | -0.83% | -₹826.33 |
 | 2026-12-28 | ₹10,000 | ₹6,506.83 | ₹9,957.19 | -₹42.81 | -0.43% | -₹42.81 |
 | 2026-12-28 | ₹1,00,000 | ₹65,068.31 | ₹99,571.86 | -₹428.14 | -0.43% | -₹428.14 |
-| 2026-12-29 | ₹10,000 | ₹6,506.83 | ₹9,884.55 | -₹115.45 | -1.15% | -₹115.45 |
-| 2026-12-29 | ₹1,00,000 | ₹65,068.31 | ₹98,845.48 | -₹1,154.52 | -1.15% | -₹1,154.52 |
+| 2026-12-29 | ₹10,000 | ₹6,506.83 | ₹9,905.09 | -₹94.91 | -0.95% | -₹94.91 |
+| 2026-12-29 | ₹1,00,000 | ₹65,068.31 | ₹99,050.91 | -₹949.09 | -0.95% | -₹949.09 |
 
-Holdings on 2026-12-29 (paper): HAL 2 @ ₹5,446.00, Swiggy 67 @ ₹207.76,
-Fortis 15 @ ₹922.00, BHEL 30 @ ₹451.30, BSE 3 @ ₹4,186.40.
+Holdings on 2026-12-29 (paper): HAL 2 @ ₹5,452.00, Swiggy 67 @ ₹207.60,
+Fortis 15 @ ₹920.95, BHEL 30 @ ₹454.00, BSE 3 @ ₹4,232.70.
 Cash ₹34,105.36. Auto-trading OFF — no new paper trades on 2026-12-29;
-the day's change (-₹726.38) came from price movement on existing
-holdings, mainly HAL. Past paper results do not guarantee future returns.
+the day's change (-₹520.95) came from price movement on existing
+holdings, mainly HAL.
+
+Correction note (2026-12-29): an earlier same-day update at ~15:39 IST
+used delayed pre-final prices and showed ₹98,845.48 (-₹1,154.52). The
+29 Dec row above was corrected the same day to the final closing prices
+(₹99,050.91, -₹949.09). Earlier days' rows are unchanged. Past paper results do not guarantee future returns.
 
 ## Disclaimer
 
