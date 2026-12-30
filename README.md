@@ -278,9 +278,9 @@ full. Paper profit first, consistently, for months.
 ## Daily paper P&L record (30-day record)
 
 This is a running 30-trading-day paper record, updated after NSE close on
-each trading day. It started on 2026-12-24; 2026-12-29 is day 3 of 30
+each trading day. It started on 2026-12-24; 2026-12-30 is day 4 of 30
 (25–27 Dec were a holiday/weekend, so no rows). Once 30 trading days are
-recorded, this table keeps the latest 30 trading days. Three days is far too
+recorded, this table keeps the latest 30 trading days. Four days is far too
 short to judge the strategy — the plan remains a 3–6 month paper test
 before real money is even discussed.
 
@@ -302,12 +302,14 @@ the rest is cash. Cumulative P&L is measured from the ₹1,00,000 /
 | 2026-12-28 | ₹1,00,000 | ₹65,068.31 | ₹99,571.86 | -₹428.14 | -0.43% | -₹428.14 |
 | 2026-12-29 | ₹10,000 | ₹6,506.83 | ₹9,905.09 | -₹94.91 | -0.95% | -₹94.91 |
 | 2026-12-29 | ₹1,00,000 | ₹65,068.31 | ₹99,050.91 | -₹949.09 | -0.95% | -₹949.09 |
+| 2026-12-30 | ₹10,000 | ₹6,506.83 | ₹9,647.14 | -₹352.86 | -3.53% | -₹352.86 |
+| 2026-12-30 | ₹1,00,000 | ₹65,068.31 | ₹96,471.43 | -₹3,528.57 | -3.53% | -₹3,528.57 |
 
-Holdings on 2026-12-29 (paper): HAL 2 @ ₹5,452.00, Swiggy 67 @ ₹207.60,
-Fortis 15 @ ₹920.95, BHEL 30 @ ₹454.00, BSE 3 @ ₹4,232.70.
-Cash ₹34,105.36. Auto-trading OFF — no new paper trades on 2026-12-29;
-the day's change (-₹520.95) came from price movement on existing
-holdings, mainly HAL.
+Holdings on 2026-12-30 (paper): HAL 2 @ ₹5,247.50, Swiggy 67 @ ₹202.46,
+Fortis 15 @ ₹908.55, BHEL 30 @ ₹426.00, BSE 3 @ ₹3,966.00.
+Cash ₹34,105.36. Auto-trading OFF — no new paper trades on 2026-12-30;
+the day's change (-₹2,579.48) came from price movement on existing
+holdings, mainly BSE, BHEL, HAL and Swiggy.
 
 Correction note (2026-12-29): an earlier same-day update at ~15:39 IST
 used delayed pre-final prices and showed ₹98,845.48 (-₹1,154.52). The
